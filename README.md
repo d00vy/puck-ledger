@@ -1,8 +1,8 @@
-# Crema
+# Puck Ledger
 
 A small, local-first espresso journal: log pulls, compare recipes, and get a suggestion for the next shot. Python 3.12, SQLite, plain HTML/CSS/JavaScript, no app-level third-party dependencies or cloud accounts.
 
-This release candidate is based on the original 0.1.1 application. The standalone packaging separates it from its original home deployment.
+Puck Ledger is the public name for an espresso-journal project originally called Crema. This standalone release candidate is based on the original 0.1.1 application and separates it from that earlier private deployment.
 
 ## Start with Docker Compose
 
@@ -18,7 +18,7 @@ Open **http://127.0.0.1:8088/**. The default port is published on loopback only.
 
 To change the port, copy `.env.example` to `.env` and edit `CREMA_PORT`. The example is safe by default. Requests also have a Host allowlist (localhost, 127.0.0.1 and bracketed IPv6 loopback) to reduce DNS-rebinding risk. For a trusted LAN or authenticated reverse proxy, add the exact host names/IP addresses clients use to `CREMA_ALLOWED_HOSTS` in `.env` (comma-separated, without scheme or port; bracket IPv6 addresses), and set `BIND_IP` if needed. The reverse proxy must preserve the original Host header. The allowlist is not authentication.
 
-**Security boundary:** Crema has no user accounts, authentication or native TLS. A barista name is a label, not an access-control identity. Anyone who can reach the service can read, edit, delete, export and back up the whole journal. Do not expose the port to the public internet or untrusted clients. Only set `BIND_IP` to a host LAN address if access is restricted to a trusted network; for remote access, use an authenticated reverse proxy or appropriately restricted private VPN and firewall. Neither the Host allowlist nor the origin check is authentication. [Docker Engine releases before 28](https://docs.docker.com/engine/network/port-publishing/) have a documented limitation in loopback port isolation on the same L2 network; use a current Engine and verify your actual network boundary.
+**Security boundary:** Puck Ledger has no user accounts, authentication or native TLS. A barista name is a label, not an access-control identity. Anyone who can reach the service can read, edit, delete, export and back up the whole journal. Do not expose the port to the public internet or untrusted clients. Only set `BIND_IP` to a host LAN address if access is restricted to a trusted network; for remote access, use an authenticated reverse proxy or appropriately restricted private VPN and firewall. Neither the Host allowlist nor the origin check is authentication. [Docker Engine releases before 28](https://docs.docker.com/engine/network/port-publishing/) have a documented limitation in loopback port isolation on the same L2 network; use a current Engine and verify your actual network boundary.
 
 ## Log a shot
 
@@ -55,6 +55,26 @@ To restore from a database backup:
 
 For native development, stop the server and replace the database in the configured `DATA_DIR` after checking the backup. Do not confuse downloaded backup files with the live journal. Back up the data volume independently; never commit journal files or backups.
 
+## Moving from a previous private Crema installation
+
+The new name is visual branding only. There is no schema migration, and an existing SQLite backup remains compatible. The Compose service `crema`, local image tag `crema:0.1.1`, volume declaration `crema-data`, container data path `/data/espresso.db`, environment variables `CREMA_PORT` and `CREMA_ALLOWED_HOSTS`, API routes and CSV filename `crema-shots.csv` are intentionally preserved.
+
+You can leave the private Crema installation untouched. If you want to move a journal:
+
+1. Download **Database backup** from the previous installation and keep it private. Verify integrity before importing; do not commit or upload it.
+2. Start with an independent Puck Ledger installation on an isolated Docker host, a new Compose project and a new named volume. Do not point it at the private installation's active volume, and do not overwrite the old image tag on the host running the existing deployment. If using one Docker host for both instances, explicitly use a separate image tag in a Compose override and a distinct project name and host port.
+3. With the new project not yet started, build its image, then restore the SQLite file into the new volume. For example, on the isolated host, with the selected backup named `saved-espresso.db`:
+
+   ```sh
+   docker compose -p puck-ledger build
+   docker compose -p puck-ledger run --rm -T --no-deps --entrypoint python crema -c \
+     'import sys; from pathlib import Path; p=Path("/data/espresso.db"); p.open("xb").write(sys.stdin.buffer.read())' \
+     < saved-espresso.db
+   docker compose -p puck-ledger up -d
+   ```
+
+   The exclusive file mode refuses to overwrite any existing database. If the new project was already started, use a fresh independent project/volume instead. Check `/health`, record count, recipe history and exports before relying on the new instance. Retain the original installation and its known-good backup until verified.
+
 ## Development
 
 ```sh
@@ -72,4 +92,4 @@ This is an independently packaged release candidate for review, not yet a public
 
 ## Manual CI validation
 
-The **Private release validation** GitHub Actions workflow runs only on manual dispatch on a standard Ubuntu 24.04 hosted runner, with a 12-minute job limit and read-only repository permissions. Confirm included Actions allowance before triggering. It runs the native checks, builds and tests the Docker Compose candidate with separate disposable project/restore volumes, verifies restart/persistence and backup, then checks the rendered desktop and mobile UI using an isolated headless browser. It captures screenshots containing only fictional sample data, retains them for one day, and removes only CI-created containers/volumes. There are no publishing or deployment steps, production systems, or actual journal records involved.
+The **Puck Ledger private release validation** GitHub Actions workflow runs only on manual dispatch on a standard Ubuntu 24.04 hosted runner, with a 12-minute job limit and read-only repository permissions. Confirm included Actions allowance before triggering. It runs the native checks, builds and tests the Docker Compose candidate with separate disposable project/restore volumes, verifies restart/persistence and backup, then checks the rendered desktop and mobile UI using an isolated headless browser. It captures screenshots containing only fictional sample data, retains them for one day, and removes only CI-created containers/volumes. There are no publishing or deployment steps, production systems, or actual journal records involved.

@@ -22,6 +22,7 @@ class TestApp(unittest.TestCase):
     def test_full_workflow(self):
         self.assertEqual(self.req("/health")[0],200)
         self.assertIn(b"Log a shot",self.req("/")[1])
+        self.assertIn(b"<title>Puck Ledger ",self.req("/")[1])
         self.assertEqual(json.loads(self.req("/api/shots")[1]),[])
         code,data=self.req("/api/shots","POST",self.shot);self.assertEqual(code,201)
         shot=json.loads(data);i=shot["id"];self.assertEqual(shot["yield_g"],41.5)

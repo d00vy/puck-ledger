@@ -1,4 +1,4 @@
-name: Private release validation
+name: Puck Ledger private release validation
 
 # No automatic runs or publishing. Trigger only after confirming included CI allowance.
 "on":
@@ -38,9 +38,9 @@ jobs:
       - name: Store synthetic-only screenshots
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: crema-synthetic-screenshots
+          name: puck-ledger-synthetic-screenshots
           path: |
-            .ci-artifacts/crema-desktop.png
-            .ci-artifacts/crema-mobile.png
+            .ci-artifacts/puck-ledger-desktop.png
+            .ci-artifacts/puck-ledger-mobile.png
           if-no-files-found: error
           retention-days: 1

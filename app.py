@@ -1,4 +1,4 @@
-"""Crema: a dependency-free, local-first espresso journal."""
+"""Puck Ledger: a dependency-free, local-first espresso journal."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from datetime import datetime, timezone
@@ -202,5 +202,5 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     init()
-    print(f"Crema listening on port {PORT}",flush=True)
+    print(f"Puck Ledger listening on port {PORT}",flush=True)
     ThreadingHTTPServer((LISTEN_HOST, PORT), Handler).serve_forever()

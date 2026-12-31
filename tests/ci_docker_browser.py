@@ -94,17 +94,19 @@ def browser_smoke(base):
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(base, wait_until="domcontentloaded")
         expect(page.locator("#count")).to_have_text("3")
+        expect(page).to_have_title("Puck Ledger • Espresso journal")
+        expect(page.locator(".brand h1")).to_have_text("Puck Ledger.")
         expect(page.locator("#advice")).to_contain_text("Grind 7")
         expect(page.locator("input[name=person]")).to_have_value("")
         expect(page.locator("#history article")).to_have_count(3)
-        page.screenshot(path=output / "crema-desktop.png", full_page=True)
+        page.screenshot(path=output / "puck-ledger-desktop.png", full_page=True)
 
         mobile = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
         mobile.on("pageerror", lambda error: errors.append(str(error)))
         mobile.goto(base, wait_until="domcontentloaded")
         expect(mobile.locator("#count")).to_have_text("3")
         assert mobile.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-        mobile.screenshot(path=output / "crema-mobile.png", full_page=True)
+        mobile.screenshot(path=output / "puck-ledger-mobile.png", full_page=True)
         mobile.close()
 
         # Filter, repeat a recipe, submit data, edit it and delete the test record.

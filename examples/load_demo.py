@@ -1,4 +1,4 @@
-"""Load only fictional demo rows into a fresh, local Crema journal."""
+"""Load only fictional demo rows into a fresh, local Puck Ledger journal."""
 import argparse
 import json
 from pathlib import Path
