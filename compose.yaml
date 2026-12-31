@@ -1,0 +1,20 @@
+services:
+  crema:
+    build: .
+    image: crema:0.1.1
+    restart: unless-stopped
+    environment:
+      CREMA_ALLOWED_HOSTS: "${CREMA_ALLOWED_HOSTS:-}"
+    ports:
+      - "${BIND_IP:-127.0.0.1}:${CREMA_PORT:-8088}:8080"
+    volumes:
+      - crema-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  crema-data:

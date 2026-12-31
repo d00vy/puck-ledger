@@ -1,0 +1,47 @@
+[
+  {
+    "person": "Demo barista",
+    "beans": "Example medium roast",
+    "roast_date": "2026-12-20",
+    "grind": 7,
+    "inner_grind": null,
+    "dose": 18,
+    "yield_g": 29,
+    "seconds": 45,
+    "method": "Manual",
+    "taste": "Bitter",
+    "body": "Too heavy",
+    "rating": 2,
+    "notes": "Fictional example: restricted flow."
+  },
+  {
+    "person": "Demo barista",
+    "beans": "Example medium roast",
+    "roast_date": "2026-12-20",
+    "grind": 8,
+    "inner_grind": null,
+    "dose": 18,
+    "yield_g": 36,
+    "seconds": 29,
+    "method": "Manual",
+    "taste": "Balanced",
+    "body": "Just right",
+    "rating": 5,
+    "notes": "Fictional example: repeat this recipe."
+  },
+  {
+    "person": "Demo barista",
+    "beans": "Example medium roast",
+    "roast_date": "2026-12-20",
+    "grind": 8,
+    "inner_grind": null,
+    "dose": 18,
+    "yield_g": 37,
+    "seconds": 17,
+    "method": "Manual",
+    "taste": "Not tasted",
+    "body": "Not recorded",
+    "rating": null,
+    "notes": "Fictional example: compare preparation before changing settings."
+  }
+]

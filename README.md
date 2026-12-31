@@ -1,2 +1,75 @@
-# crema-shot-journal
-Self-hosted espresso shot journal and dial-in assistant.
+# Crema
+
+A small, local-first espresso journal: log pulls, compare recipes, and get a suggestion for the next shot. Python 3.12, SQLite, plain HTML/CSS/JavaScript, no app-level third-party dependencies or cloud accounts.
+
+This release candidate is based on the original 0.1.1 application. The standalone packaging separates it from its original home deployment.
+
+## Start with Docker Compose
+
+Prerequisites: Docker Engine and the Docker Compose v2 plugin. The initial build downloads the Python 3.12 slim base image; the running application makes no external service calls.
+
+```sh
+docker compose up -d --build
+docker compose ps
+curl -f http://127.0.0.1:8088/health
+```
+
+Open **http://127.0.0.1:8088/**. The default port is published on loopback only. The named volume stores your journal at `/data/espresso.db` in the container. The image runs as UID/GID 10001, with a read-only root filesystem, dropped capabilities, a small writable temporary filesystem and a health check.
+
+To change the port, copy `.env.example` to `.env` and edit `CREMA_PORT`. The example is safe by default. Requests also have a Host allowlist (localhost, 127.0.0.1 and bracketed IPv6 loopback) to reduce DNS-rebinding risk. For a trusted LAN or authenticated reverse proxy, add the exact host names/IP addresses clients use to `CREMA_ALLOWED_HOSTS` in `.env` (comma-separated, without scheme or port; bracket IPv6 addresses), and set `BIND_IP` if needed. The reverse proxy must preserve the original Host header. The allowlist is not authentication.
+
+**Security boundary:** Crema has no user accounts, authentication or native TLS. A barista name is a label, not an access-control identity. Anyone who can reach the service can read, edit, delete, export and back up the whole journal. Do not expose the port to the public internet or untrusted clients. Only set `BIND_IP` to a host LAN address if access is restricted to a trusted network; for remote access, use an authenticated reverse proxy or appropriately restricted private VPN and firewall. Neither the Host allowlist nor the origin check is authentication. [Docker Engine releases before 28](https://docs.docker.com/engine/network/port-publishing/) have a documented limitation in loopback port isolation on the same L2 network; use a current Engine and verify your actual network boundary.
+
+## Log a shot
+
+- Enter a barista name, coffee/blend, grind setting, dose and measured beverage yield. Optionally record roast date, inner burr setting, extraction time, method, taste, body, rating and notes.
+- Measure extraction time from when you start the brew to when you stop it. Use the built-in timer if convenient.
+- The ratio is yield divided by dose. A 1:2 ratio is a reference point, not a universal target or a score.
+- The next-shot panel uses measurements, taste if recorded, and earlier comparable shots. Change one variable per comparison. It can recommend grind, dose, yield or repeating a recent successful recipe; it cannot determine flavor from measurements or guarantee a result.
+- Grind numbers in the guidance assume higher settings mean coarser grinding (as on a Breville Barista Express). Other grinders can use different directions or step sizes. Adapt the guidance to your grinder instead of copying a setting.
+- Use `Repeat` to load a recipe with output, time, taste and notes cleared, or use the edit/delete actions to correct history. Filter by bean or barista.
+
+The starting values, outer grind 8 and 16.5 g dose, are illustrative defaults, not a calibrated recipe. Nothing is seeded automatically.
+
+## Try a synthetic example
+
+For a fresh **empty test** journal, optionally load the example shots from the included fixture:
+
+```sh
+python3 examples/load_demo.py
+```
+
+The script refuses to load into a non-empty or non-loopback journal. All example records are fictitious. Avoid loading them into your real journal.
+
+## Keep your data
+
+The journal survives container restarts, rebuilds and `docker compose down` because its data is on a named volume. **Do not run `docker compose down -v` unless you intend to delete the journal.**
+
+Use **Export CSV** for a portable, human-readable record and **Database backup** for a consistent SQLite database copy. CSV export is not an import/restore facility. The database backup uses SQLite's online backup API to make a consistent snapshot; keep it somewhere private.
+
+To restore from a database backup:
+
+1. Verify `PRAGMA integrity_check` on the downloaded backup and keep a separate backup of your existing journal.
+2. Stop the app before replacing `espresso.db`. Restore first into an independent test volume/project and verify the journal's rows and exports before migrating your working volume.
+3. Preserve ownership UID/GID 10001 for the data folder/database inside the container. Restart and verify `/health`, records and export. Do not restore while the service is writing; never delete a known-good volume before the replacement is verified.
+
+For native development, stop the server and replace the database in the configured `DATA_DIR` after checking the backup. Do not confuse downloaded backup files with the live journal. Back up the data volume independently; never commit journal files or backups.
+
+## Development
+
+```sh
+python3 app.py
+# http://127.0.0.1:8080/
+python3 -m unittest discover -s tests -v
+node --test tests/test_advice.cjs
+```
+
+The app uses the Python standard library and SQLite; the recommendation tests use Node's built-in test runner. No npm or pip install is needed. Development binds loopback by default and uses a local `data/` folder. `LISTEN_HOST`, `PORT` (internal server port), `DATA_DIR`, and `CREMA_ALLOWED_HOSTS` (additional exact Host names) can be overridden explicitly. Docker sets the internal listen address to all container interfaces; host exposure is controlled by the Compose port binding.
+
+## Source and project status
+
+This is an independently packaged release candidate for review, not yet a public release or hosted demo. The code originated in a personal AI-assisted project. The original source and documentation are provided under the MIT License; see [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
+
+## Manual CI validation
+
+The **Private release validation** GitHub Actions workflow runs only on manual dispatch on a standard Ubuntu 24.04 hosted runner, with a 12-minute job limit and read-only repository permissions. Confirm included Actions allowance before triggering. It runs the native checks, builds and tests the Docker Compose candidate with separate disposable project/restore volumes, verifies restart/persistence and backup, then checks the rendered desktop and mobile UI using an isolated headless browser. It captures screenshots containing only fictional sample data, retains them for one day, and removes only CI-created containers/volumes. There are no publishing or deployment steps, production systems, or actual journal records involved.

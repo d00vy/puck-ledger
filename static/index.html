@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Crema • Espresso journal</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<body>
+<header class="top"><div class="brand"><div class="mark" aria-hidden="true">☕</div><div><span class="eyebrow">THE HOME BAR</span><h1>Crema<span>.</span></h1></div></div><div class="tag">ESPRESSO JOURNAL<br><span>Local-first shot journal</span></div></header>
+<main>
+<section class="intro"><p class="eyebrow">01 / THE DAILY RITUAL</p><h2>Pull. Taste. Repeat.</h2><p>A little less guesswork between great cups.</p></section>
+<div class="stats"><div><span>SHOTS LOGGED</span><strong id="count">0</strong></div><div><span>LAST RATIO</span><strong id="last-ratio">—</strong></div><div><span>TOP-RATED RECIPE</span><strong id="best">—</strong></div></div>
+<div class="columns">
+<section id="entry" class="panel">
+<div class="panelhead"><div><p class="eyebrow">02 / BREW</p><h2 id="form-title">Log a shot</h2></div><button class="secondary" id="repeat" type="button" disabled>Use last recipe</button></div>
+<form id="shot-form">
+<div class="grid">
+<label>Barista<input name="person" list="people" placeholder="Your name" required maxlength="60"><datalist id="people"></datalist></label>
+<label>Beans / blend<input name="beans" list="beans" placeholder="Roaster, blend or bag" required maxlength="120"><datalist id="beans"></datalist></label>
+<label>Outer grind<input type="number" name="grind" min="0" max="100" step="0.1" value="8" required></label>
+<label>Inner burr (optional)<input type="number" name="inner_grind" min="1" max="100" step="0.1" placeholder="Stock / unknown"></label>
+</div>
+<div class="measure">
+<label>Dose <span>g IN</span><input type="number" name="dose" min="1" max="50" step="0.1" value="16.5" required></label>
+<label>Yield <span>g OUT</span><input type="number" name="yield_g" min="1" max="300" step="0.1" placeholder="33.0" required></label>
+<label>Time <span>SEC</span><input type="number" name="seconds" min="1" max="180" step="0.1" placeholder="Optional"></label>
+</div>
+<div class="ratio"><span>BREW RATIO</span><strong id="ratio">—</strong><small id="target">A 1:2 shot is a useful starting point.</small></div>
+<div class="timer"><div><span class="eyebrow">SHOT TIMER</span><strong id="timer-display">0.0s</strong></div><button type="button" id="timer-toggle" class="secondary">Start</button><button type="button" id="timer-reset" class="secondary">Reset</button></div>
+<div class="grid">
+<label>Extraction<select name="method"><option>Auto double</option><option>Manual</option><option>Auto single</option><option>Other</option></select></label>
+<label>Roast date (optional)<input type="date" name="roast_date"></label>
+<label>Taste<select name="taste"><option>Balanced</option><option>Sour</option><option>Bitter</option><option>Both sour and bitter</option><option selected>Not tasted</option></select></label>
+<label>Body<select name="body"><option>Just right</option><option>Thin</option><option>Too heavy</option><option selected>Not recorded</option></select></label>
+</div>
+<label>Enjoyment<select name="rating"><option value="">Not rated</option><option value="1">1 — No thanks</option><option value="2">2 — Needs work</option><option value="3">3 — Decent</option><option value="4">4 — Good</option><option value="5">5 — Keep this recipe</option></select></label>
+<label>Notes <textarea name="notes" rows="3" maxlength="1500" placeholder="Crema, puck prep, drink, changes…"></textarea></label>
+<div class="formfoot"><button type="submit" class="primary" id="save">Save shot →</button><button type="button" class="secondary" id="cancel" hidden>Cancel edit</button></div>
+<p id="message" role="status"></p>
+</form>
+</section>
+<div class="right">
+<section class="panel advice"><p class="eyebrow">03 / NEXT SHOT</p><h2>Dial it in.</h2><div class="advicebody" id="advice"><p class="muted">Log a shot and its taste to get a suggestion for the next one. Change one variable at a time.</p></div><p class="footnote">Taste when convenient. Measurements guide the next experiment; they don't determine flavor.</p></section>
+<section class="panel history"><div class="panelhead"><div><p class="eyebrow">04 / JOURNAL</p><h2>Shot history</h2></div><button type="button" id="refresh" class="secondary">Refresh</button></div>
+<div class="filters"><label>Filter beans<input id="filter-beans" placeholder="All blends"></label><label>Barista<select id="filter-person"><option value="">Everyone</option></select></label></div>
+<div id="history"><p class="muted">No shots yet. Your first pour awaits.</p></div>
+<div class="exports"><a href="/api/export.csv">Export CSV ↓</a><a href="/api/backup">Database backup ↓</a></div></section>
+</div></div>
+<footer>CREMA / LOCAL FIRST · NO CLOUD SYNC · NO TRACKING</footer>
+</main></body></html>
