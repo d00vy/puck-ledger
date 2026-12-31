@@ -2,7 +2,7 @@
 
 A small, local-first espresso journal: log pulls, compare recipes, and get a suggestion for the next shot. Python 3.12, SQLite, plain HTML/CSS/JavaScript, no app-level third-party dependencies or cloud accounts.
 
-Puck Ledger is the public name for an espresso-journal project originally called Crema. This standalone release candidate is based on the original 0.1.1 application and separates it from that earlier private deployment.
+Puck Ledger is the public name for an espresso-journal project originally called Crema. This standalone version is based on the original 0.1.1 application and separates it from that earlier private deployment.
 
 ## Start with Docker Compose
 
@@ -88,8 +88,10 @@ The app uses the Python standard library and SQLite; the recommendation tests us
 
 ## Source and project status
 
-This is an independently packaged release candidate for review, not yet a public release or hosted demo. The code originated in a personal AI-assisted project. The original source and documentation are provided under the MIT License; see [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
+This is a standalone, self-hosted project. No hosted demo is provided. The code originated in a personal AI-assisted project. The original source and documentation are provided under the MIT License; see [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## Manual CI validation
 
-The **Puck Ledger private release validation** GitHub Actions workflow runs only on manual dispatch on a standard Ubuntu 24.04 hosted runner, with a 12-minute job limit and read-only repository permissions. Confirm included Actions allowance before triggering. It runs the native checks, builds and tests the Docker Compose candidate with separate disposable project/restore volumes, verifies restart/persistence and backup, then checks the rendered desktop and mobile UI using an isolated headless browser. It captures screenshots containing only fictional sample data, retains them for one day, and removes only CI-created containers/volumes. There are no publishing or deployment steps, production systems, or actual journal records involved.
+The **Puck Ledger private release validation** GitHub Actions workflow runs only on manual dispatch on a standard Ubuntu 24.04 hosted runner, with a 12-minute job limit and read-only repository permissions. Confirm included Actions allowance before triggering. It runs the native checks, builds and tests the Docker Compose app with separate disposable project/restore volumes, verifies restart/persistence and backup, then checks the rendered desktop and mobile UI using an isolated headless browser. It captures screenshots containing only fictional sample data, retains them for one day, and removes only CI-created containers/volumes. There are no publishing or deployment steps, production systems, or actual journal records involved.
+
+The Docker and desktop/mobile browser validation, backup restore, and persistence checks [passed for the branded release code](https://github.com/d00vy/puck-ledger/actions/runs/53039822808).
