@@ -1,4 +1,4 @@
-# Puck Ledger
+# Puck Ledger 0.1.2
 
 A small, local-first espresso journal: log pulls, compare recipes, and get a suggestion for the next shot. Python 3.12, SQLite, plain HTML/CSS/JavaScript, no app-level third-party dependencies or cloud accounts.
 
@@ -14,7 +14,7 @@ docker compose ps
 curl -f http://127.0.0.1:8088/health
 ```
 
-Open **http://127.0.0.1:8088/**. The default port is published on loopback only. The named volume stores your journal at `/data/espresso.db` in the container. The image runs as UID/GID 10001, with a read-only root filesystem, dropped capabilities, a small writable temporary filesystem and a health check.
+Open **http://127.0.0.1:8088/**. The default port is published on loopback only. The named volume stores your journal at `/data/espresso.db` in the container. The versioned standalone image is `crema:0.1.2`. The image runs as UID/GID 10001, with a read-only root filesystem, dropped capabilities, a small writable temporary filesystem and a health check.
 
 To change the port, copy `.env.example` to `.env` and edit `CREMA_PORT`. The example is safe by default. Requests also have a Host allowlist (localhost, 127.0.0.1 and bracketed IPv6 loopback) to reduce DNS-rebinding risk. For a trusted LAN or authenticated reverse proxy, add the exact host names/IP addresses clients use to `CREMA_ALLOWED_HOSTS` in `.env` (comma-separated, without scheme or port; bracket IPv6 addresses), and set `BIND_IP` if needed. The reverse proxy must preserve the original Host header. The allowlist is not authentication.
 
@@ -23,6 +23,7 @@ To change the port, copy `.env.example` to `.env` and edit `CREMA_PORT`. The exa
 ## Log a shot
 
 - Enter a barista name, coffee/blend, grind setting, dose and measured beverage yield. Optionally record roast date, inner burr setting, extraction time, method, taste, body, rating and notes.
+- Open **Forgot to tare?** to save the empty basket or portafilter and cup weights in grams. If the scale was not tared, enter the corresponding total weights and select **Use net dose** or **Use net yield**. Only the calculated net weights enter the shot and the recommendation; equipment weights are saved separately for future use. Change the reference weight if you switch equipment.
 - Measure extraction time from when you start the brew to when you stop it. Use the built-in timer if convenient.
 - The ratio is yield divided by dose. A 1:2 ratio is a reference point, not a universal target or a score.
 - The next-shot panel uses measurements, taste if recorded, and earlier comparable shots. Change one variable per comparison. It can recommend grind, dose, yield or repeating a recent successful recipe; it cannot determine flavor from measurements or guarantee a result.
@@ -45,7 +46,7 @@ The script refuses to load into a non-empty or non-loopback journal. All example
 
 The journal survives container restarts, rebuilds and `docker compose down` because its data is on a named volume. **Do not run `docker compose down -v` unless you intend to delete the journal.**
 
-Use **Export CSV** for a portable, human-readable record and **Database backup** for a consistent SQLite database copy. CSV export is not an import/restore facility. The database backup uses SQLite's online backup API to make a consistent snapshot; keep it somewhere private.
+Use **Export CSV** for a portable, human-readable record and **Database backup** for a consistent SQLite database copy. CSV export is not an import/restore facility. The database backup uses SQLite's online backup API to make a consistent snapshot of shots and saved equipment weights; keep it somewhere private.
 
 To restore from a database backup:
 
@@ -57,7 +58,7 @@ For native development, stop the server and replace the database in the configur
 
 ## Moving from a previous private Crema installation
 
-The new name is visual branding only. There is no schema migration, and an existing SQLite backup remains compatible. The Compose service `crema`, local image tag `crema:0.1.1`, volume declaration `crema-data`, container data path `/data/espresso.db`, environment variables `CREMA_PORT` and `CREMA_ALLOWED_HOSTS`, API routes and CSV filename `crema-shots.csv` are intentionally preserved.
+The database remains compatible with earlier journals and their SQLite backups. Version 0.1.2 adds a small optional equipment-weight settings table on startup without changing shot records. The Compose service `crema`, volume declaration `crema-data`, container data path `/data/espresso.db`, environment variables `CREMA_PORT` and `CREMA_ALLOWED_HOSTS`, API routes and CSV filename `crema-shots.csv` are intentionally preserved.
 
 You can leave the private Crema installation untouched. If you want to move a journal:
 
@@ -90,8 +91,10 @@ The app uses the Python standard library and SQLite; the recommendation tests us
 
 This is a standalone, self-hosted project. No hosted demo is provided. The code originated in a personal AI-assisted project. The original source and documentation are provided under the MIT License; see [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
 
-## Manual CI validation
+## CI and container images
 
-The **Puck Ledger private release validation** GitHub Actions workflow runs only on manual dispatch on a standard Ubuntu 24.04 hosted runner, with a 12-minute job limit and read-only repository permissions. Confirm included Actions allowance before triggering. It runs the native checks, builds and tests the Docker Compose app with separate disposable project/restore volumes, verifies restart/persistence and backup, then checks the rendered desktop and mobile UI using an isolated headless browser. It captures screenshots containing only fictional sample data, retains them for one day, and removes only CI-created containers/volumes. There are no publishing or deployment steps, production systems, or actual journal records involved.
+Pull requests run automated, read-only native tests and isolated Docker/browser validation with fictional data. Successful pushes or manually triggered runs of the current `main` commit publish the exact tested image to GitHub Container Registry at `ghcr.io/d00vy/puck-ledger:latest` and `ghcr.io/d00vy/puck-ledger:sha-<full-commit-sha>`. The SHA tag is intended for rollback; `latest` follows the current tested release. The workflow uses standard hosted runners, retains synthetic screenshots and the temporary tested-image archive for one day, and never deploys real systems or includes personal journal data.
+
+To use a prebuilt image once public availability has been verified, substitute its GHCR image reference for `crema:0.1.2` in your own Compose deployment and remove `build: .`. Retain the existing named volume, Host allowlist and ingress restrictions. Use a known-good SHA tag for rollback.
 
 The Docker and desktop/mobile browser validation, backup restore, and persistence checks [passed for the branded release code](https://github.com/d00vy/puck-ledger/actions/runs/53039822808).

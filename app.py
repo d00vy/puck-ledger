@@ -13,6 +13,7 @@ FIELDS = ("person", "beans", "roast_date", "grind", "inner_grind", "dose", "yiel
 TASTES = ("Balanced", "Sour", "Bitter", "Both sour and bitter", "Not tasted")
 BODIES = ("Just right", "Thin", "Too heavy", "Not recorded")
 METHODS = ("Auto double", "Manual", "Auto single", "Other")
+TARE_FIELDS = ("dose_tare", "yield_tare")
 
 
 # Restrict accepted HTTP authorities even on loopback (DNS-rebinding defense).
@@ -49,6 +50,36 @@ def init():
           beans TEXT NOT NULL, roast_date TEXT, grind REAL NOT NULL, inner_grind REAL,
           dose REAL NOT NULL, yield_g REAL NOT NULL, seconds REAL, method TEXT NOT NULL,
           taste TEXT NOT NULL, body TEXT NOT NULL, rating INTEGER, notes TEXT NOT NULL)""")
+        # Keep the optional equipment weights separate from individual shots.
+        # Adding this table is non-destructive for journals from earlier versions.
+        c.execute("""CREATE TABLE IF NOT EXISTS tare_settings (
+          id INTEGER PRIMARY KEY CHECK(id=1), dose_tare REAL, yield_tare REAL)""")
+        c.execute("INSERT OR IGNORE INTO tare_settings (id) VALUES (1)")
+
+
+def read_tares():
+    with connect() as c:
+        return dict(c.execute("SELECT dose_tare, yield_tare FROM tare_settings WHERE id=1").fetchone())
+
+
+def validate_tares(d):
+    if not isinstance(d, dict) or set(d) != set(TARE_FIELDS):
+        raise ValueError("Provide both equipment weights, using null for an unset weight.")
+    weights = []
+    for key in TARE_FIELDS:
+        value = d[key]
+        if value is not None:
+            if isinstance(value, bool):
+                raise ValueError("Tare weights must be valid grams.")
+            try:
+                value = float(value)
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError("Tare weights must be valid grams.")
+            if not math.isfinite(value) or not 0 < value <= 5000:
+                raise ValueError("Tare weights must be above 0 and at most 5000 g.")
+        weights.append(value)
+    return weights
+
 
 def validate(d):
     if not isinstance(d, dict): raise ValueError("Expected a shot object.")
@@ -136,6 +167,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"status":"ok"})
             except sqlite3.Error: return self.reply(503, {"status":"database unavailable"})
         if path == "/api/shots": return self.reply(200,list_shots())
+        if path == "/api/tares": return self.reply(200,read_tares())
         if path == "/api/export.csv": return self.reply(200,csv_export(list_shots()),"text/csv; charset=utf-8","crema-shots.csv")
         if path == "/api/backup":
             # SQLite online backup, consistent even during a write.
@@ -184,6 +216,12 @@ class Handler(BaseHTTPRequestHandler):
         return None
     def do_PUT(self):
         if not self.same_origin_json(): return
+        if urlsplit(self.path).path == "/api/tares":
+            try: weights = validate_tares(self.body())
+            except (ValueError, UnicodeError, TypeError) as e: return self.reply(400, {"error": str(e)})
+            with connect() as c:
+                c.execute("UPDATE tare_settings SET dose_tare=?, yield_tare=? WHERE id=1", weights)
+            return self.reply(200, dict(zip(TARE_FIELDS, weights)))
         i=self.shot_id()
         if i is None: return self.reply(404,{"error":"Not found."})
         try: values=validate(self.body())

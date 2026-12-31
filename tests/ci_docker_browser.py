@@ -87,7 +87,7 @@ def browser_smoke(base):
     output = ROOT / ".ci-artifacts"
     output.mkdir(exist_ok=True)
     with sync_playwright() as play:
-        browser = play.chromium.launch(headless=True)
+        browser = play.chromium.launch(headless=True, executable_path=os.environ.get("CHROMIUM_PATH") or None)
         context = browser.new_context(viewport={"width": 1440, "height": 1000})
         page = context.new_page()
         errors = []
@@ -107,7 +107,51 @@ def browser_smoke(base):
         expect(mobile.locator("#count")).to_have_text("3")
         assert mobile.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         mobile.screenshot(path=output / "puck-ledger-mobile.png", full_page=True)
+        mobile.locator("#tare-helper summary").click()
+        expect(mobile.locator("#dose-tare")).to_be_enabled()
+        mobile.locator("#dose-tare").fill("520.4")
+        mobile.locator("#yield-tare").fill("150.1")
+        mobile.locator("#save-tares").click()
+        expect(mobile.locator("#tare-settings-status")).to_contain_text("saved")
+        mobile.reload()
+        mobile.locator("#tare-helper summary").click()
+        expect(mobile.locator("#dose-tare")).to_have_value("520.4")
+        expect(mobile.locator("#yield-tare")).to_have_value("150.1")
+        mobile.locator("#dose-gross").fill("539.2")
+        mobile.locator("#yield-gross").fill("188.5")
+        mobile.locator("#use-dose").click()
+        mobile.locator("#use-yield").click()
+        expect(mobile.locator("[name=dose]")).to_have_value("18.8")
+        expect(mobile.locator("[name=yield_g]")).to_have_value("38.4")
+        expect(mobile.locator("#ratio")).to_have_text("1:2.04")
+        mobile.locator("#yield-gross").fill("140")
+        mobile.locator("#use-yield").click()
+        expect(mobile.locator("#tare-calc-status")).to_contain_text("outside")
+        expect(mobile.locator("[name=yield_g]")).to_have_value("38.4")
+        mobile.locator("#yield-gross").fill("188.5")
+        mobile.locator("#use-yield").click()
+        mobile.screenshot(path=output / "puck-ledger-mobile-tare.png", full_page=True)
+        mobile.locator("[name=person]").fill("Test barista")
+        mobile.locator("[name=beans]").fill("Synthetic tare check")
+        mobile.locator("#save").click()
+        expect(mobile.locator("#count")).to_have_text("4")
+        expect(mobile.locator("#history article").first).to_contain_text("18.8g → 38.4g")
+        mobile.once("dialog", lambda dialog: dialog.accept())
+        mobile.locator("#history article").first.get_by_role("button", name="Delete", exact=True).click()
+        expect(mobile.locator("#count")).to_have_text("3")
         mobile.close()
+        for width in (360, 430):
+            narrow = browser.new_page(viewport={"width": width, "height": 844}, is_mobile=True, has_touch=True)
+            narrow.on("pageerror", lambda error: errors.append(str(error)))
+            narrow.goto(base, wait_until="domcontentloaded")
+            expect(narrow.locator("#count")).to_have_text("3")
+            assert narrow.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            assert narrow.locator(".columns").evaluate("(e)=>getComputedStyle(e).gridTemplateColumns.split(' ').length") == 1
+            narrow.locator("#tare-helper summary").click()
+            expect(narrow.locator("#dose-tare")).to_be_enabled()
+            assert narrow.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            assert narrow.locator("#save-tares").evaluate("(e)=>e.getBoundingClientRect().height") >= 44
+            narrow.close()
 
         # Filter, repeat a recipe, submit data, edit it and delete the test record.
         page.locator("#filter-beans").fill("unmatched")
@@ -138,7 +182,7 @@ def browser_smoke(base):
         expect(page.locator("#count")).to_have_text("3")
         assert not errors, errors
         browser.close()
-    print("PASS: desktop/mobile rendering, advice, filters, repeat, save, text-safe history, edit and delete")
+    print("PASS: desktop/mobile rendering, reusable tare weights, net calculation, advice, filters, repeat, save, text-safe history, edit and delete")
 
 
 def main():
@@ -166,6 +210,7 @@ def main():
 
         browser_smoke(base)
         assert get_rows(base) == original
+        assert json.loads(fetch(base, "/api/tares")[0]) == {"dose_tare": 520.4, "yield_tare": 150.1}
         csv, headers = fetch(base, "/api/export.csv")
         assert "attachment" in headers.get("Content-Disposition", "") and b"Demo barista" in csv
         backup, headers = fetch(base, "/api/backup")
@@ -182,6 +227,7 @@ def main():
         compose(project, PORT, "up", "-d", "--force-recreate", "--wait", "--wait-timeout", "90")
         verify_container(project, PORT)
         assert get_rows(base) == original
+        assert json.loads(fetch(base, "/api/tares")[0]) == {"dose_tare": 520.4, "yield_tare": 150.1}
         print("PASS: identical rows after Docker container recreation")
 
         # Use a distinctly named new project and volume, no bind mounts or published
@@ -193,6 +239,7 @@ def main():
         compose(restored, RESTORE_PORT, "up", "-d", "--wait", "--wait-timeout", "90")
         verify_container(restored, RESTORE_PORT)
         assert get_rows(restore_base) == original
+        assert json.loads(fetch(restore_base, "/api/tares")[0]) == {"dose_tare": 520.4, "yield_tare": 150.1}
         print("PASS: independent Docker volume restored with identical synthetic rows")
     except BaseException:
         # Logs contain only this run's disposable synthetic traffic.

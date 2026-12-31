@@ -7,6 +7,69 @@ function updateRatio(){const d=Number(form.elements.dose.value),y=Number(form.el
  $("ratio").textContent=d>0&&y>0?"1:"+ratio({dose:d,yield_g:y}):"—";
  $("target").textContent=d>0?"1:2 reference: "+(d*2).toFixed(1)+" g out. Adjust to taste.":"A 1:2 shot is a useful starting point."}
 form.addEventListener("input",updateRatio);
+// Equipment settings are persisted with the journal, not with an individual
+// shot. Gross values are scratch inputs and are never sent to the shot API.
+const tareFields = {dose: "dose_tare", yield: "yield_tare"};
+const tareInputs = {dose: $("dose-tare"), yield: $("yield-tare")};
+function tareNotice(id, message, error=false) {
+ const status=$(id);
+ status.textContent=message;
+ status.className="tare-status"+(error?" error":"");
+}
+function gramsInput(value, max=5000) {
+ const text=String(value).trim();
+ if(!text)return null;
+ if(!/^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(text))throw Error("Enter a valid weight in grams.");
+ const n=Number(text.replace(",","."));
+ if(!Number.isFinite(n)||n<=0||n>max)throw Error("Weight must be above 0 and at most "+max+" g.");
+ return n;
+}
+function netWeight(tare, gross, isDose) {
+ if(tare===null||gross===null)throw Error("Enter the empty equipment and total weights first.");
+ const net=Math.round((gross-tare)*10)/10;
+ if(net<1||net>(isDose?50:300))throw Error("Calculated "+(isDose?"dose":"yield")+" is outside the valid range; check that total weight includes the same empty equipment.");
+ return net;
+}
+function clearGross() {
+ $("dose-gross").value="";
+ $("yield-gross").value="";
+ tareNotice("tare-calc-status","");
+}
+function useNet(kind) {
+ const isDose=kind==="dose", label=isDose?"dose":"yield";
+ try {
+  const tare=gramsInput(tareInputs[kind].value);
+  const gross=gramsInput($(kind+"-gross").value,5300);
+  const net=netWeight(tare,gross,isDose);
+  form.elements[isDose?"dose":"yield_g"].value=net.toFixed(1);
+  updateRatio();
+  tareNotice("tare-calc-status",gross+" − "+tare+" = "+net.toFixed(1)+" g net "+label+". Applied to this shot.");
+ }catch(error){tareNotice("tare-calc-status",error.message,true)}
+}
+async function loadTares(){
+ const weights=await req("/api/tares");
+ for(const [kind,key] of Object.entries(tareFields)){
+  tareInputs[kind].value=weights[key]??"";
+  tareInputs[kind].disabled=false;
+  $("use-"+kind).disabled=false;
+ }
+ $("save-tares").disabled=false;
+}
+$("save-tares").addEventListener("click",async()=>{
+ const button=$("save-tares"); button.disabled=true;
+ try {
+  const weights=Object.fromEntries(Object.entries(tareFields).map(([kind,key])=>[key,gramsInput(tareInputs[kind].value)]));
+  await req("/api/tares","PUT",weights);
+  tareNotice("tare-settings-status","Equipment weights saved. Use them again on your next shot.");
+ }catch(error){tareNotice("tare-settings-status",error.message,true)}finally{button.disabled=false}
+});
+$("use-dose").addEventListener("click",()=>useNet("dose"));
+$("use-yield").addEventListener("click",()=>useNet("yield"));
+// Enter in a scratch input must never submit the entire shot by accident.
+$("tare-helper").addEventListener("keydown",event=>{
+ if(event.key==="Enter"&&event.target.tagName==="INPUT")event.preventDefault();
+});
+
 function recommend(s,history=[]){
  if(!s)return {action:"Log your next shot.",why:"Record dose, yield and elapsed time. Taste and body are optional.",context:""};
  const d=Number(s.dose),y=Number(s.yield_g),r=y/d,t=s.seconds==null?null:Number(s.seconds),g=Number(s.grind);
@@ -126,7 +189,7 @@ function renderHistory(){
 function resetTimer(){clearInterval(timer);timer=null;start=null;$("timer-display").textContent="0.0s";$("timer-toggle").textContent="Start"}
 function resetEdit(){editing=null;$("form-title").textContent="Log a shot";$("save").textContent="Save shot →";$("cancel").hidden=true}
 function populate(s,edit){
- resetTimer();resetEdit();
+ resetTimer();resetEdit();clearGross();
  for(let key of Object.keys(s)){if(form.elements.namedItem(key))form.elements[key].value=s[key]??""}
  if(edit){editing=s.id;$("form-title").textContent="Edit shot";$("save").textContent="Save changes →";$("cancel").hidden=false}
  else{for(let k of ["yield_g","seconds","notes","rating"])form.elements[k].value="";form.elements.taste.value="Not tasted";form.elements.body.value="Not recorded"}
@@ -134,7 +197,7 @@ function populate(s,edit){
 }
 async function load(){shots=await req("/api/shots");render()}
 $("repeat").addEventListener("click",()=>{if(shots.length)populate(shots[0],false)});
-$("cancel").addEventListener("click",()=>{if(shots.length)populate(shots[0],false);else{form.reset();resetEdit();updateRatio()}});
+$("cancel").addEventListener("click",()=>{if(shots.length)populate(shots[0],false);else{const weights=Object.values(tareInputs).map(input=>input.value);form.reset();Object.values(tareInputs).forEach((input,i)=>input.value=weights[i]);resetEdit();clearGross();updateRatio()}});
 $("refresh").addEventListener("click",()=>load().catch(e=>notice(e.message,true)));
 $("filter-beans").addEventListener("input",renderHistory);$("filter-person").addEventListener("change",renderHistory);
 $("timer-toggle").addEventListener("click",()=>{
@@ -150,3 +213,4 @@ form.addEventListener("submit",async e=>{
  }catch(err){notice(err.message,true)}finally{btn.disabled=false}
 });
 updateRatio();load().catch(e=>notice("Couldn't load journal: "+e.message,true));
+loadTares().catch(e=>tareNotice("tare-settings-status","Couldn't load equipment weights: "+e.message,true));
