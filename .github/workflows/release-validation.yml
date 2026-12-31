@@ -1,18 +1,30 @@
-name: Puck Ledger private release validation
+name: Puck Ledger CI and image release
 
-# No automatic runs or publishing. Trigger only after confirming included CI allowance.
+# Public-repository CI: PRs validate, successful main runs publish.
+# One immutable image tag per commit; latest only follows current main.
 "on":
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: crema-release-validation
+  group: image-release-${{ github.ref }}
   cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/d00vy/puck-ledger
 
 jobs:
   smoke:
+    if: github.event.repository.private == false
+    outputs:
+      image_id: ${{ steps.image.outputs.id }}
+      artifact: ${{ steps.image.outputs.artifact }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -32,6 +44,18 @@ jobs:
           .ci-venv/bin/python -m pip install --disable-pip-version-check playwright==1.62.0
           .ci-venv/bin/python -m playwright install --with-deps chromium
 
+      # Stamp release metadata before the existing tests build the image.
+      - name: Set OCI labels for this release
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_image="$(docker compose -f compose.yaml config --images)"
+          version="${source_image##*:}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]
+          printf '\nLABEL org.opencontainers.image.source="https://github.com/%s" org.opencontainers.image.revision="%s" org.opencontainers.image.version="%s" org.opencontainers.image.licenses="MIT"\n' \
+            "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$version" >> Dockerfile
+
       - name: Isolated Docker and browser smoke test
         run: .ci-venv/bin/python -B tests/ci_docker_browser.py
 
@@ -42,5 +66,110 @@ jobs:
           path: |
             .ci-artifacts/puck-ledger-desktop.png
             .ci-artifacts/puck-ledger-mobile.png
+            .ci-artifacts/puck-ledger-mobile-tare.png
           if-no-files-found: error
           retention-days: 1
+
+      - name: Export only the tested image
+        id: image
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_image="$(docker compose -f compose.yaml config --images)"
+          sha_ref="$IMAGE:sha-$GITHUB_SHA"
+          [[ "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$source_image")" == "$GITHUB_SHA" ]]
+          docker tag "$source_image" "$sha_ref"
+          docker image save "$sha_ref" | gzip -1 > "$RUNNER_TEMP/tested-image.tar.gz"
+          echo "id=$(docker image inspect --format '{{.Id}}' "$sha_ref")" >> "$GITHUB_OUTPUT"
+          echo "artifact=tested-image-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      - name: Transfer tested image (one-day retention)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.image.outputs.artifact }}
+          path: ${{ runner.temp }}/tested-image.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  publish:
+    needs: smoke
+    # Never give PRs, feature branches, forks or a now-private repo package write access.
+    if: github.repository == 'd00vy/puck-ledger' && github.event.repository.private == false && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Confirm this run still owns main
+        id: current
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tip="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+          if [[ "$tip" == "$GITHUB_SHA" ]]; then
+            echo "eligible=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Main advanced; skipping outdated publication."
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download the image built and tested by validation
+        if: steps.current.outputs.eligible == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: ${{ needs.smoke.outputs.artifact }}
+          path: ${{ runner.temp }}/tested-image
+          digest-mismatch: error
+
+      - name: Verify and publish tested image
+        if: steps.current.outputs.eligible == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED_IMAGE_ID: ${{ needs.smoke.outputs.image_id }}
+        run: |
+          set -euo pipefail
+          docker load -i "$RUNNER_TEMP/tested-image/tested-image.tar.gz"
+          sha_ref="$IMAGE:sha-$GITHUB_SHA"
+          latest_ref="$IMAGE:latest"
+          [[ "$(docker image inspect --format '{{.Id}}' "$sha_ref")" == "$TESTED_IMAGE_ID" ]]
+          [[ "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$sha_ref")" == "$GITHUB_SHA" ]]
+          [[ "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.source" }}' "$sha_ref")" == "https://github.com/$GITHUB_REPOSITORY" ]]
+
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+
+          # Do not silently replace a previously published immutable commit tag.
+          if docker buildx imagetools inspect --raw "$sha_ref" > "$RUNNER_TEMP/commit-manifest.json" 2> "$RUNNER_TEMP/registry-error"; then
+            [[ "$(jq -er '.config.digest' "$RUNNER_TEMP/commit-manifest.json")" == "$TESTED_IMAGE_ID" ]] || {
+              echo "Commit tag already exists with different image content; refusing overwrite."
+              exit 1
+            }
+          elif grep -Eiq 'manifest unknown|no such manifest|: not found([[:space:]]|$)' "$RUNNER_TEMP/registry-error"; then
+            docker push "$sha_ref"
+          else
+            cat "$RUNNER_TEMP/registry-error" >&2
+            echo "Could not safely establish commit-tag availability; refusing overwrite."
+            exit 1
+          fi
+
+          docker buildx imagetools inspect --raw "$sha_ref" > "$RUNNER_TEMP/commit-manifest.json"
+          [[ "$(jq -er '.config.digest' "$RUNNER_TEMP/commit-manifest.json")" == "$TESTED_IMAGE_ID" ]]
+
+          # Recheck after the SHA-tag upload so a queued stale run cannot promote latest.
+          tip="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+          if [[ "$tip" != "$GITHUB_SHA" ]]; then
+            echo "Main advanced; kept immutable SHA tag but did not promote latest."
+            exit 0
+          fi
+          docker tag "$sha_ref" "$latest_ref"
+          docker push "$latest_ref"
+          docker buildx imagetools inspect --raw "$latest_ref" > "$RUNNER_TEMP/latest-manifest.json"
+          cmp "$RUNNER_TEMP/commit-manifest.json" "$RUNNER_TEMP/latest-manifest.json"
+          printf 'Published %s and %s (manifest %s).\n' "$sha_ref" "$latest_ref" "$(sha256sum "$RUNNER_TEMP/commit-manifest.json" | cut -d' ' -f1)"

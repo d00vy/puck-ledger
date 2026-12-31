@@ -64,3 +64,27 @@ test("near-choke, upper grinder limit and untasted shot are handled", () => {
   assert.match(recommend(shot({ yield_g: 1, grind: 100 })).action, /Recheck grinder range/);
   assert.match(recommend(shot()).action, /Keep this setup/);
 });
+
+// Use the exact weight parsing and subtraction helpers used by the form.
+const tareStart = src.indexOf("function gramsInput(");
+const tareEnd = src.indexOf("function clearGross(");
+assert.ok(tareStart >= 0 && tareEnd > tareStart, "tare helper boundaries");
+vm.runInContext(src.slice(tareStart, tareEnd), context);
+const gramsInput = vm.runInContext("gramsInput", context);
+const netWeight = vm.runInContext("netWeight", context);
+
+test("gross minus matching equipment is rounded to a tenth of a gram", () => {
+  assert.equal(netWeight(gramsInput("520.4"), gramsInput("539.2"), true), 18.8);
+  assert.equal(netWeight(gramsInput("150,1"), gramsInput("188.5"), false), 38.4);
+});
+
+test("incomplete and implausible measurements cannot overwrite shot data", () => {
+  assert.equal(gramsInput(""), null);
+  for (const value of ["abc", "NaN", "1e2", "-1", "0", "5001"]) {
+    assert.throws(() => gramsInput(value));
+  }
+  assert.throws(() => netWeight(null, 540, true), /first/);
+  assert.throws(() => netWeight(150, 140, false), /outside/);
+  assert.throws(() => netWeight(520, 580, true), /outside/);
+  assert.throws(() => netWeight(150, 451, false), /outside/);
+});

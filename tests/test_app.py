@@ -38,6 +38,42 @@ class TestApp(unittest.TestCase):
         self.assertEqual(len(json.loads(self.req("/api/shots")[1])),1)
         self.assertEqual(self.req(f"/api/shots/{i}","DELETE",{})[0],200)
         self.assertEqual(json.loads(self.req("/api/shots")[1]),[])
+    def test_equipment_weights_and_previous_database(self):
+        # Create a pre-0.1.2 database (the old app never had tare_settings).
+        self.assertEqual(self.req("/api/shots", "POST", self.shot)[0], 201)
+        original = json.loads(self.req("/api/shots")[1])
+        with app.connect() as conn:
+            conn.execute("DROP TABLE tare_settings")
+        app.init()
+        self.assertEqual(json.loads(self.req("/api/tares")[1]), {"dose_tare": None, "yield_tare": None})
+        self.assertEqual(json.loads(self.req("/api/shots")[1]), original)
+        weights = {"dose_tare": 520.4, "yield_tare": 150.1}
+        self.assertEqual(self.req("/api/tares", "PUT", weights)[0], 200)
+        self.assertEqual(json.loads(self.req("/api/tares")[1]), weights)
+        app.init()
+        self.assertEqual(json.loads(self.req("/api/tares")[1]), weights)
+        self.assertEqual(json.loads(self.req("/api/shots")[1]), original)
+        self.assertNotIn(b"dose_tare", self.req("/api/export.csv")[1])
+        restored = pathlib.Path(self.tmp.name) / "restored.db"
+        restored.write_bytes(self.req("/api/backup")[1])
+        with sqlite3.connect(restored) as conn:
+            self.assertEqual(conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+            self.assertEqual(conn.execute("SELECT dose_tare, yield_tare FROM tare_settings").fetchone(), (520.4, 150.1))
+            self.assertEqual(conn.execute("SELECT dose, yield_g FROM shots").fetchone(), (16.5, 41.5))
+        self.assertEqual(self.req("/api/tares", "PUT", {"dose_tare": None, "yield_tare": 150.1})[0], 200)
+        self.assertEqual(json.loads(self.req("/api/tares")[1]), {"dose_tare": None, "yield_tare": 150.1})
+
+    def test_equipment_weights_validation_and_origin(self):
+        initial = json.loads(self.req("/api/tares")[1])
+        for invalid in ([], {}, {"dose_tare": 12}, {"dose_tare": 12, "yield_tare": 15, "extra": 1},
+                        {"dose_tare": True, "yield_tare": None}, {"dose_tare": -1, "yield_tare": None},
+                        {"dose_tare": "NaN", "yield_tare": None}, {"dose_tare": 5001, "yield_tare": None},
+                        {"dose_tare": None, "yield_tare": "abc"}):
+            self.assertEqual(self.req("/api/tares", "PUT", invalid)[0], 400)
+        self.assertEqual(self.req("/api/tares", "PUT", initial, {"Origin": "https://evil.example"})[0], 403)
+        self.assertEqual(self.req("/api/tares", "GET", headers={"Host": "evil.example"})[0], 403)
+        self.assertEqual(json.loads(self.req("/api/tares")[1]), initial)
+
     def test_bad_data(self):
         for field,value in [("dose",0),("yield_g",-2),("grind","NaN"),("taste","bad"),("rating",1.5),("beans",""),("roast_date","2026-13-02")]:
             self.assertEqual(self.req("/api/shots","POST",dict(self.shot,**{field:value}))[0],400)

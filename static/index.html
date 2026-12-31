@@ -22,6 +22,21 @@
 <label>Time <span>SEC</span><input type="number" name="seconds" min="1" max="180" step="0.1" placeholder="Optional"></label>
 </div>
 <div class="ratio"><span>BREW RATIO</span><strong id="ratio">—</strong><small id="target">A 1:2 shot is a useful starting point.</small></div>
+<details class="tare" id="tare-helper">
+<summary>Forgot to tare? <span>Weight helper</span></summary>
+<p class="muted">Save the weight of your empty equipment in grams. If you forget to tare the scale, enter the total weight and use the calculated net weight for this shot.</p>
+<div class="tare-grid">
+<label>Empty basket / portafilter <span>g</span><input id="dose-tare" type="text" inputmode="decimal" maxlength="12" placeholder="e.g. 520" disabled></label>
+<label>Empty cup <span>g</span><input id="yield-tare" type="text" inputmode="decimal" maxlength="12" placeholder="e.g. 150" disabled></label>
+</div>
+<button type="button" id="save-tares" class="secondary" disabled>Save equipment weights</button>
+<p id="tare-settings-status" class="tare-status" role="status"></p>
+<div class="tare-grid tare-gross">
+<div><label>Basket / portafilter + grounds <span>g</span><input id="dose-gross" type="text" inputmode="decimal" maxlength="12" placeholder="Total weight"></label><button type="button" id="use-dose" class="secondary" disabled>Use net dose</button></div>
+<div><label>Cup + espresso <span>g</span><input id="yield-gross" type="text" inputmode="decimal" maxlength="12" placeholder="Total weight"></label><button type="button" id="use-yield" class="secondary" disabled>Use net yield</button></div>
+</div>
+<p id="tare-calc-status" class="tare-status" role="status"></p>
+</details>
 <div class="timer"><div><span class="eyebrow">SHOT TIMER</span><strong id="timer-display">0.0s</strong></div><button type="button" id="timer-toggle" class="secondary">Start</button><button type="button" id="timer-reset" class="secondary">Reset</button></div>
 <div class="grid">
 <label>Extraction<select name="method"><option>Auto double</option><option>Manual</option><option>Auto single</option><option>Other</option></select></label>
