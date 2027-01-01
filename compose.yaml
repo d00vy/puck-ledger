@@ -1,7 +1,7 @@
 services:
   crema:
     build: .
-    image: crema:0.1.2
+    image: puck-ledger:0.1.2
     restart: unless-stopped
     environment:
       CREMA_ALLOWED_HOSTS: "${CREMA_ALLOWED_HOSTS:-}"
