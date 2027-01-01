@@ -1,7 +1,7 @@
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DATA_DIR=/data PORT=8080 LISTEN_HOST=0.0.0.0
 WORKDIR /app
-RUN groupadd --gid 10001 crema && useradd --uid 10001 --gid 10001 --no-create-home crema && mkdir /data && chown 10001:10001 /data
+RUN groupadd --gid 10001 puck-ledger && useradd --uid 10001 --gid 10001 --no-create-home puck-ledger && mkdir /data && chown 10001:10001 /data
 COPY app.py ./
 COPY static ./static
 USER 10001:10001

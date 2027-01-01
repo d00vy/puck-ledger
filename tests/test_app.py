@@ -1,5 +1,5 @@
 import importlib.util, json, os, pathlib, sqlite3, tempfile, threading, unittest, urllib.request, urllib.error
-spec=importlib.util.spec_from_file_location("crema",pathlib.Path(__file__).resolve().parents[1]/"app.py")
+spec=importlib.util.spec_from_file_location("puck_ledger",pathlib.Path(__file__).resolve().parents[1]/"app.py")
 app=importlib.util.module_from_spec(spec);spec.loader.exec_module(app)
 
 class TestApp(unittest.TestCase):
