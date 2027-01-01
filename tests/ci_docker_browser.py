@@ -31,7 +31,7 @@ def verify_runner():
     context = subprocess.check_output(["docker", "context", "show"], text=True, timeout=10).strip()
     if context != "default" or os.environ.get("DOCKER_HOST"):
         raise RuntimeError("Unexpected Docker context; refusing to start.")
-    return f"crema-ci-{run}-{attempt}"
+    return f"puck-ledger-ci-{run}-{attempt}"
 
 
 def compose(project, port, *args, check=True, data=None, capture=False, timeout=120):
