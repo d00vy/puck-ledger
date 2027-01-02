@@ -280,6 +280,13 @@ class TestAI(unittest.TestCase):
             self.assertIn("untrusted observations", body["messages"][0]["content"])
             self.assertEqual(req.kwargs["headers"]["Authorization"], "Bearer mock-key")
 
+    def test_outbound_utf8_size_cap(self):
+        self.enable()
+        with patch.object(app.http.client, "HTTPConnection") as http:
+            with self.assertRaisesRegex(ValueError, "too large"):
+                app.ask_ai(app.AI_CONFIG, {"untrusted_shot_comment": "😃" * 7000})
+            http.return_value.request.assert_not_called()
+
     def test_provider_failures_are_generic_and_bounded(self):
         self.enable()
         shot = self.save()
