@@ -54,7 +54,16 @@
 <section class="panel advice"><p class="eyebrow">03 / NEXT SHOT</p><h2>Dial it in.</h2><div class="advicebody" id="advice"><p class="muted">Log a shot and its taste to get a suggestion for the next one. Change one variable at a time.</p></div><p class="footnote">Taste when convenient. Measurements guide the next experiment; they don't determine flavor.</p>
 <div class="ai-advice" aria-label="Optional AI second opinion">
 <div class="panelhead"><div><p class="eyebrow">OPTIONAL / AI</p><h3>Second opinion</h3></div><button id="ask-ai" type="button" class="secondary" disabled>Ask AI</button></div>
-<p class="muted">Only explicitly requesting advice sends shot measurements, taste labels, the local rule suggestion and up to three comparable recipes to your configured AI provider. Names, beans and free-text notes stay here.</p>
+<p class="muted">Only asking AI sends the latest shot's measurements, taste labels, local suggestion and up to three comparable recipes. The default is measurements only.</p>
+<details id="ai-settings" hidden>
+<summary>AI settings</summary>
+<label>Provider<select id="ai-provider"></select></label>
+<button id="save-ai-default" type="button" class="secondary">Save as default</button>
+</details>
+<p id="ai-cloud-warning" class="ai-status" hidden>Cloud AI sends this context to OpenAI and uses your paid API account. It is not local.</p>
+<label id="ai-unlock-wrap" hidden>Cloud unlock code<input id="ai-unlock" type="password" maxlength="4096" autocomplete="off"></label>
+<label class="ai-consent"><input id="ai-comments" type="checkbox"> Include shot comments, bean label and relative roast age for this request</label>
+<p class="muted">Includes the latest and comparable saved shot comments (up to 1,000 characters each). Keep personal or sensitive details out of comments you share. Names and dates are never sent as separate fields.</p>
 <p id="ai-status" class="ai-status" role="status">Checking availability…</p>
 <p id="ai-result" class="ai-result" hidden></p>
 </div></section>

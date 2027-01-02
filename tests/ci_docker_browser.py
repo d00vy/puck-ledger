@@ -161,7 +161,7 @@ def browser_smoke(base):
         ai_page.on("pageerror", lambda error: errors.append(str(error)))
         ai_requests = []
         ai_probe = '<img src=x onerror="window.__ai_pwned=1">'
-        ai_page.route("**/api/ai/status", lambda route: route.fulfill(json={"enabled": True}))
+        ai_page.route("**/api/ai/status", lambda route: route.fulfill(json={"enabled": True, "provider": "local", "providers": [{"id":"local","label":"Local","unlock_required":False},{"id":"openai","label":"OpenAI (paid)","unlock_required":True}]} ))
         def fake_advice(route):
             ai_requests.append(route.request.post_data_json)
             route.fulfill(json={"advice": ai_probe})
@@ -175,12 +175,23 @@ def browser_smoke(base):
         expect(ai_page.locator("#ai-result")).to_have_text(ai_probe)
         expect(ai_page.locator("#ai-result img")).to_have_count(0)
         assert ai_page.evaluate("window.__ai_pwned === undefined")
-        assert ai_requests == [{"shot_id": get_rows(base)[0]["id"], "rule_action": "Grind 7 (one step finer)."}]
+        assert ai_requests == [{"shot_id": get_rows(base)[0]["id"], "rule_action": "Grind 7 (one step finer).", "provider":"local", "include_comments":False}]
         assert ai_page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         assert ai_page.locator("#ask-ai").evaluate("(e)=>e.getBoundingClientRect().height") >= 44
         ai_page.locator("#refresh").click()
         expect(ai_page.locator("#ai-result")).to_be_hidden()
         assert len(ai_requests) == 1
+        ai_page.locator("#ai-settings summary").click()
+        ai_page.locator("#ai-provider").select_option("openai")
+        expect(ai_page.locator("#ai-cloud-warning")).to_be_visible()
+        ai_page.locator("#ai-unlock").fill("synthetic-code")
+        ai_page.locator("#ai-comments").check()
+        ai_page.locator("#ask-ai").click()
+        expect(ai_page.locator("#ai-result")).to_have_text(ai_probe)
+        assert ai_requests[-1]["provider"] == "openai"
+        assert ai_requests[-1]["include_comments"] is True
+        assert ai_requests[-1]["unlock_code"] == "synthetic-code"
+        expect(ai_page.locator("#ai-comments")).not_to_be_checked()
         ai_page.close()
 
         # Filter, repeat a recipe, submit data, edit it and delete the test record.

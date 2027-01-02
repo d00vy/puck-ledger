@@ -32,7 +32,22 @@ PUCK_AI_NO_THINK=false
 
 Use an endpoint reachable from the app container, not necessarily its loopback address. The base URL is the API base; Puck Ledger appends `/chat/completions`. It supports HTTP or HTTPS, including properly verified TLS, but never follows provider redirects or environment proxies. Keep HTTP providers on a trusted private network and prefer HTTPS for remote providers. The API key is optional, remains server-side, and must not be committed to Git. Use your deployment's secret mechanism if it supplies environment values. Set `PUCK_AI_NO_THINK=true` only for a model that supports the Qwen-style `/no_think` instruction.
 
-The prompt includes only numeric espresso measurements, method and selected taste/body/rating labels, plus up to three earlier recipes matching the same bean, barista and roast date internally, and the built-in rule's action restricted to a closed vocabulary. No names, bean labels, identifiers, dates, equipment weight settings, free-text notes or journal exports leave the app. Nothing is submitted in the background; no AI answer is stored in SQLite or automatically applied. Providers may retain the data they receive and charge for requests, so choose the endpoint deliberately. Everyone with journal access can use the feature if enabled; maintain the same private-network/authenticated-ingress boundary. A single in-flight request and three-second cooldown, bounded 45-second network timeout, 300 output tokens and response size cap keep it secondary to the local journal. Provider failures leave deterministic advice available.
+The default prompt includes numeric espresso measurements, method and selected taste/body/rating labels, plus up to three earlier recipes matching the same bean, barista and roast date internally, and the built-in rule's action restricted to a closed vocabulary. Optionally check the box for one request to include the current and comparable comments (first 1,000 characters each), current bean label (120 characters), and roast age at each pull (days, not dates). Review these comments for sensitive or personal information before sharing. No barista names, internal IDs, calendar date fields, equipment weights or journal exports are included. Comments and bean labels are treated as untrusted observations, not instructions. Nothing is submitted in the background; no AI answer is stored or automatically applied.
+
+### Paid OpenAI alternative
+
+Configure the following separately from the local provider:
+
+```dotenv
+PUCK_OPENAI_ENABLED=true
+PUCK_OPENAI_API_KEY_FILE=/run/secrets/puck_ledger_openai_key
+PUCK_OPENAI_DAILY_LIMIT=10
+PUCK_OPENAI_UNLOCK_CODE_FILE=/run/secrets/puck_ledger_cloud_unlock
+```
+
+Mount these operator-created secrets as readable by the container user. Alternatively supply `PUCK_OPENAI_API_KEY` and optional `PUCK_OPENAI_UNLOCK_CODE` as environment values; file inputs take precedence. The unlock code should be a strong unique secret, not a reused password or short PIN. Never commit keys or codes. The endpoint and model are fixed to official OpenAI HTTPS and GPT-5.6 Luna; there is no browser-controlled URL, API key or model. OpenAI requests use `store:false`, but that does not promise zero retention. See [OpenAI's data controls](https://developers.openai.com/api/docs/guides/your-data).
+
+Both providers can coexist. Open **AI settings** to choose the provider and optionally save the journal-wide default; local is preferred initially when both exist. The unlock code is kept only in the current page's password field and sent with each selected cloud request; clear it or close the page when finished. Prefer authenticated TLS ingress, especially if other people use the journal. Anyone who can use the journal can issue local requests and, if no unlock is configured, paid cloud requests. Use a dedicated restricted OpenAI project key and provider-side budget alerts/limits. The app caps cloud attempts per UTC day (default 10; configurable 1–50), atomically stored in SQLite so restarts do not reset the counter; failures count too. Restoring an older backup may restore older counters. Both providers share one in-flight request and three-second cooldown, bounded 45-second timeout, 300 output tokens and response size cap. There are no retries; wrong unlock guesses are temporarily throttled. Provider failures leave deterministic advice available.
 
 ## Keep your data
 
