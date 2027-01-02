@@ -24,6 +24,7 @@ class TestAI(unittest.TestCase):
         self.original_config = app.AI_CONFIG
         self.original_cloud = app.CLOUD_CONFIG, app.CLOUD_UNLOCK, app.CLOUD_LIMIT
         app.CLOUD_CONFIG, app.CLOUD_UNLOCK, app.CLOUD_LIMIT = None, '', 0
+        app.CLOUD_UNLOCK_NEXT = 0
         self.original_timeout = app.AI_TIMEOUT
         self.original_cooldown = app.AI_COOLDOWN
         app.AI_CONFIG = None
@@ -81,6 +82,7 @@ class TestAI(unittest.TestCase):
             thread.join()
         app.AI_CONFIG = self.original_config
         app.CLOUD_CONFIG, app.CLOUD_UNLOCK, app.CLOUD_LIMIT = self.original_cloud
+        app.CLOUD_UNLOCK_NEXT = 0
         app.AI_TIMEOUT = self.original_timeout
         app.AI_COOLDOWN = self.original_cooldown
         app.AI_NEXT_ALLOWED = 0
@@ -234,6 +236,8 @@ class TestAI(unittest.TestCase):
                 "provider": "openai"}
         with patch.object(app, "ask_ai", return_value="Try again.") as mocked:
             self.request("/api/ai/advice", "POST", base, expected=403)
+            self.request("/api/ai/advice", "POST", base, expected=429)
+            app.CLOUD_UNLOCK_NEXT = 0
             self.request("/api/ai/advice", "POST", dict(base, unlock_code="mock-unlock",
                          include_comments="true"), expected=400)
             self.request("/api/ai/advice", "POST", dict(base, unlock_code="mock-unlock",

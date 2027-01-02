@@ -189,6 +189,10 @@ AI_CONFIG = ai_config(os.environ)
 
 OPENAI_MODEL = "gpt-5.6-luna"
 AI_COMMENT_LIMIT = 1000
+AI_MAX_REQUEST_BYTES = 24576
+CLOUD_UNLOCK_LOCK = threading.Lock()
+CLOUD_UNLOCK_NEXT = 0.0
+CLOUD_UNLOCK_COOLDOWN = 3
 
 
 def operator_secret(env, name):
@@ -238,6 +242,20 @@ def ai_status():
                            else "OpenAI / GPT-5.6 Luna (paid)"),
                            "unlock_required": name == "openai" and bool(CLOUD_UNLOCK)}
                           for name in configs]}
+
+
+def verify_cloud_unlock(supplied):
+    """Bound wrong-code guesses without spending a cloud attempt."""
+    global CLOUD_UNLOCK_NEXT
+    if not CLOUD_UNLOCK:
+        return 200
+    with CLOUD_UNLOCK_LOCK:
+        if time.monotonic() < CLOUD_UNLOCK_NEXT:
+            return 429
+        if hmac.compare_digest(supplied.encode("utf-8"), CLOUD_UNLOCK.encode("utf-8")):
+            return 200
+        CLOUD_UNLOCK_NEXT = time.monotonic() + CLOUD_UNLOCK_COOLDOWN
+        return 403
 
 
 def reserve_cloud_attempt():
@@ -362,7 +380,7 @@ def ask_ai(config, context, provider="local"):
     request = {
         "model": model,
         "messages": [{"role": "system", "content": AI_PROMPT},
-                     {"role": "user", "content": json.dumps(context, allow_nan=False) + ("\n/no_think" if no_think else "")}],
+                     {"role": "user", "content": json.dumps(context, allow_nan=False, ensure_ascii=False) + ("\n/no_think" if no_think else "")}],
         "stream": False,
     }
     if provider == "openai":
@@ -370,7 +388,10 @@ def ask_ai(config, context, provider="local"):
                        verbosity="low", store=False)
     else:
         request["max_tokens"] = 300
-    payload = json.dumps(request, allow_nan=False).encode()
+    payload = json.dumps(request, allow_nan=False, ensure_ascii=False).encode()
+    if len(payload) > AI_MAX_REQUEST_BYTES:
+        client.close()
+        raise ValueError("AI request too large.")
     deadline = time.monotonic() + AI_TIMEOUT
     try:
         client.request("POST", path, body=payload, headers=headers)
@@ -502,10 +523,12 @@ class Handler(BaseHTTPRequestHandler):
             provider = data.get("provider", "local")  # Legacy clients never default to paid cloud.
             if provider not in configs:
                 return self.reply(400, {"error": "Selected AI provider is unavailable."})
-            if provider == "openai" and CLOUD_UNLOCK:
-                supplied = data.get("unlock_code", "").encode("utf-8")
-                if not hmac.compare_digest(supplied, CLOUD_UNLOCK.encode("utf-8")):
+            if provider == "openai":
+                unlock_status = verify_cloud_unlock(data.get("unlock_code", ""))
+                if unlock_status == 403:
                     return self.reply(403, {"error": "Cloud unlock code is incorrect."})
+                if unlock_status == 429:
+                    return self.reply(429, {"error": "Wait a few seconds before trying the cloud unlock again."})
             context = ai_context(data["shot_id"], data.get("include_comments", False))
         except (ValueError, UnicodeError, TypeError):
             return self.reply(400, {"error": "Expected a valid saved shot ID and rule suggestion."})
