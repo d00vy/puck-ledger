@@ -153,16 +153,27 @@ function advice(s){
 }
 // AI is a separately requested second opinion; no provider call during load,
 // render, save, or editing. Ignore answers that refer to an earlier view.
-let aiEnabled=false, aiBusy=false, aiVersion=0;
+let aiEnabled=false, aiBusy=false, aiVersion=0, aiProviders=[];
+const aiProvider=$("ai-provider"), aiComments=$("ai-comments"), aiUnlock=$("ai-unlock");
 function aiNotice(message,error=false){
  $("ai-status").textContent=message;
  $("ai-status").className="ai-status"+(error?" error":"");
 }
 function updateAIButton(){
  $("ask-ai").disabled=!aiEnabled||!shots.length||aiBusy;
+ aiProvider.disabled=!aiEnabled||aiBusy;
+ $("save-ai-default").disabled=!aiEnabled||aiBusy;
+}
+function updateAIProvider(){
+ const selected=aiProviders.find(p=>p.id===aiProvider.value);
+ $("ai-cloud-warning").hidden=aiProvider.value!=="openai";
+ $("ai-unlock-wrap").hidden=!selected?.unlock_required;
+ aiUnlock.value="";
+ resetAIAdvice();
 }
 function resetAIAdvice(){
  aiVersion++;
+ aiComments.checked=false;
  $("ai-result").textContent="";
  $("ai-result").hidden=true;
  aiNotice(!aiEnabled?"AI advice is not configured.":shots.length?"Ask about your latest saved shot.":"Log a shot before asking AI.");
@@ -170,31 +181,49 @@ function resetAIAdvice(){
 }
 async function loadAIStatus(){
  try{
-  aiEnabled=(await req("/api/ai/status")).enabled===true;
-  resetAIAdvice();
+  const status=await req("/api/ai/status");
+  aiProviders=status.providers;
+  aiProvider.replaceChildren(...aiProviders.map(p=>new Option(p.label,p.id)));
+  aiEnabled=status.enabled===true;
+  aiProvider.value=status.provider??"";
+  $("ai-settings").hidden=!aiEnabled;
+  updateAIProvider();
  }catch(error){
   aiEnabled=false;
   aiNotice("AI availability could not be checked.",true);
   updateAIButton();
  }
 }
+aiProvider.addEventListener("change",updateAIProvider);
+$("save-ai-default").addEventListener("click",async()=>{
+ try{
+  await req("/api/ai/settings","PUT",{provider:aiProvider.value});
+  aiNotice("Default AI provider saved for this journal.");
+ }catch(error){aiNotice(error.message,true)}
+});
 $("ask-ai").addEventListener("click",async()=>{
  if(!aiEnabled||!shots.length||aiBusy)return;
  const version=aiVersion, shotId=shots[0].id;
  const ruleAction=recommend(shots[0],shots).action;
+ const provider=aiProvider.value;
+ const includeComments=aiComments.checked;
+ // Consent applies to exactly this request, not the next shot or click.
+ aiComments.checked=false;
+ const payload={shot_id:shotId,rule_action:ruleAction,provider,include_comments:includeComments};
+ if(provider==="openai"&&!$("ai-unlock-wrap").hidden)payload.unlock_code=aiUnlock.value;
  aiBusy=true;
  $("ai-result").textContent="";
  $("ai-result").hidden=true;
  aiNotice("Asking for a second opinion…");
  updateAIButton();
  try{
-  const reply=await req("/api/ai/advice","POST",{shot_id:shotId,rule_action:ruleAction});
+  const reply=await req("/api/ai/advice","POST",payload);
   if(version!==aiVersion)return;
   $("ai-result").textContent=reply.advice;
   $("ai-result").hidden=false;
   aiNotice("AI advice only. Nothing was changed.");
  }catch(error){
-  if(version===aiVersion)aiNotice("AI advice unavailable. Use the regular suggestion above.",true);
+  if(version===aiVersion)aiNotice(error.message+" Use the regular suggestion above.",true);
  }finally{
   aiBusy=false;
   updateAIButton();

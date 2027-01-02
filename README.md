@@ -33,9 +33,9 @@ The next-shot panel uses measured values, recorded taste and comparable history.
 
 ## Optional AI second opinion
 
-The next-shot rules always work offline. If you configure a local or other OpenAI-compatible provider, **Ask AI** can offer a second opinion for the latest saved shot. It never changes a recipe or calls the provider automatically.
+The next-shot rules always work offline. Configure a local OpenAI-compatible provider and/or GPT-5.6 Luna on OpenAI. Choose the source in **AI settings**, then click **Ask AI** for the latest saved shot. It never changes a recipe or calls the provider automatically.
 
-Only measurements and structured taste/body/rating labels from the selected shot and up to three comparable shots, along with the built-in rule action, are submitted. Names, bean names, dates, and free-text journal notes stay local. Your chosen provider may retain the data it receives.
+Only measurements and structured taste/body/rating labels from the selected shot and up to three comparable shots, along with the built-in rule action, are submitted. By default, names, bean labels, dates, and free-text journal notes stay local. For a single request, you can opt in to sending the selected and comparable shot comments, bean label and relative roast age. OpenAI is a paid cloud service; your chosen provider may retain the data it receives. The cloud option has a persistent daily attempt cap and supports a separate unlock code.
 
 See [configuration](docs/deployment.md#optional-ai-advice) before enabling.
 
