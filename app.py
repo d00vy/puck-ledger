@@ -3,6 +3,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from datetime import datetime, timezone
 import csv, io, json, math, os, re, sqlite3, tempfile
+import http.client
+import threading
+import time
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
@@ -129,6 +132,146 @@ def csv_export(rows):
         w.writerow(row)
     return s.getvalue().encode("utf-8-sig")
 
+# Optional AI advice is an operator-configured, explicit network action.
+# No shot identities, free-text notes, timestamps or journal exports are sent.
+AI_FIELDS = ("grind", "inner_grind", "dose", "yield_g", "seconds", "method", "taste", "body", "rating")
+AI_MAX_BYTES = 32768
+AI_TIMEOUT = 45
+AI_SLOT = threading.BoundedSemaphore(1)
+AI_NEXT_ALLOWED = 0.0
+AI_COOLDOWN = 3
+AI_PROMPT = (
+    "You are an espresso dial-in assistant. Give a brief second opinion about "
+    "the next normal shot, using ONLY the provided measurements and taste labels. "
+    "Explain or supplement the built-in rule suggestion; disagree only with an "
+    "explicit reason grounded in the evidence. Suggest one small recipe change "
+    "at most, or repeat the recipe if evidence is insufficient. Higher outer "
+    "grind settings mean coarser on the reference machine, but machines vary. "
+    "Never recommend increasing dose beyond unknown basket capacity, and do not "
+    "invent inner burr changes, equipment, calibration, or unrecorded flavors. "
+    "For near-chokes, do not prolong extraction. Explain why, "
+    "acknowledge uncertainty, and what to observe next. Keep it under 120 words; "
+    "use plain text, no Markdown or links. This is advice, not an automatic setting."
+)
+
+
+def ai_config(env):
+    """Return a validated operator-only endpoint; fail closed when incomplete."""
+    if env.get("PUCK_AI_ENABLED", "").strip().lower() != "true":
+        return None
+    url = env.get("PUCK_AI_BASE_URL", "").strip()
+    model = env.get("PUCK_AI_MODEL", "").strip()
+    key = env.get("PUCK_AI_API_KEY", "")
+    try:
+        parsed = urlsplit(url)
+        port = parsed.port
+        if (parsed.scheme not in ("http", "https") or not parsed.hostname
+                or parsed.username is not None or parsed.password is not None
+                or parsed.query or parsed.fragment or any(ord(c) <= 32 for c in url)
+                or not model or len(model) > 200 or any(ord(c) < 32 for c in model)
+                or len(key) > 4096 or any(ord(c) < 32 or ord(c) > 126 for c in key)):
+            return None
+        return (parsed.scheme, parsed.hostname, port,
+                parsed.path.rstrip("/") + "/chat/completions", model, key,
+                env.get("PUCK_AI_NO_THINK", "").strip().lower() == "true")
+    except ValueError:
+        return None
+
+
+AI_CONFIG = ai_config(os.environ)
+
+
+# The local rule's action is intentionally a closed vocabulary. Never forward
+# arbitrary browser text (including the generated explanation or user notes).
+AI_RULE_ACTIONS = frozenset((
+    "Recheck grinder range and puck prep.",
+    "Repeat your last good recipe.",
+    "Check puck prep, then repeat.",
+    "Repeat with careful puck prep.",
+    "Save this as your baseline.",
+    "Repeat the recipe once.",
+    "Keep this setup for your next drink.",
+))
+
+
+def validate_rule_action(action):
+    if not isinstance(action, str) or len(action) > 80:
+        raise ValueError("Invalid rule suggestion.")
+    if action in AI_RULE_ACTIONS:
+        return action
+    for pattern, lo, hi in (
+        (r"Grind (\d{1,3}(?:\.\d)?) \(one step (?:coarser|finer)\)\.", 0, 100),
+        (r"Aim for (\d{1,3}(?:\.\d)?) g out\.", 1, 300),
+        (r"Reduce dose to (\d{1,3}(?:\.\d)?) g\.", 1, 50),
+    ):
+        match = re.fullmatch(pattern, action, flags=re.ASCII)
+        if match and lo <= float(match[1]) <= hi:
+            return action
+    raise ValueError("Invalid rule suggestion.")
+
+
+def ai_context(shot_id):
+    """Only the selected shot and three recent same-bean/barista/bag recipes."""
+    with connect() as c:
+        shot = c.execute("SELECT * FROM shots WHERE id=?", (shot_id,)).fetchone()
+        if shot is None:
+            return None
+        prior = c.execute(
+            """SELECT * FROM shots WHERE id < ? AND lower(trim(person))=lower(trim(?))
+              AND lower(trim(beans))=lower(trim(?))
+              AND coalesce(roast_date,'')=coalesce(?,'') ORDER BY id DESC LIMIT 3""",
+            (shot_id, shot["person"], shot["beans"], shot["roast_date"]),
+        ).fetchall()
+    def measurements(row):
+        return {**{key: row[key] for key in AI_FIELDS},
+                "ratio": round(row["yield_g"] / row["dose"], 3)}
+    return {"shot": measurements(shot),
+            "prior_shots_most_recent_first": [measurements(row) for row in prior]}
+
+
+def ask_ai(config, context):
+    scheme, host, port, path, model, key, no_think = config
+    # Direct connection only: no environment proxies, redirect-following or
+    # request-controlled destinations. Use normal TLS verification for HTTPS.
+    client = (http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection)(
+        host, port, timeout=AI_TIMEOUT)
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    if key:
+        headers["Authorization"] = "Bearer " + key
+    payload = json.dumps({
+        "model": model,
+        "messages": [{"role": "system", "content": AI_PROMPT},
+                     {"role": "user", "content": json.dumps(context, allow_nan=False) + ("\n/no_think" if no_think else "")}],
+        "max_tokens": 300,
+        "stream": False,
+    }, allow_nan=False).encode()
+    deadline = time.monotonic() + AI_TIMEOUT
+    try:
+        client.request("POST", path, body=payload, headers=headers)
+        response = client.getresponse()
+        if response.status != 200:
+            raise ValueError("AI provider request failed.")
+        chunks = bytearray()
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("AI request timed out.")
+            if client.sock is not None:
+                client.sock.settimeout(remaining)
+            chunk = response.read1(min(4096, AI_MAX_BYTES + 1 - len(chunks)))
+            if not chunk:
+                break
+            chunks.extend(chunk)
+            if len(chunks) > AI_MAX_BYTES:
+                raise ValueError("AI response too large.")
+        answer = json.loads(chunks)["choices"][0]["message"]["content"]
+        if not isinstance(answer, str) or not answer.strip() or len(answer) > 2400:
+            raise ValueError("Invalid AI advice.")
+        return answer.strip()
+    finally:
+        client.close()
+
+
 class Handler(BaseHTTPRequestHandler):
     def parse_request(self):
         if not super().parse_request():
@@ -166,6 +309,7 @@ class Handler(BaseHTTPRequestHandler):
                 with connect() as c: c.execute("SELECT 1 FROM shots LIMIT 1").fetchall()
                 return self.reply(200, {"status":"ok"})
             except sqlite3.Error: return self.reply(503, {"status":"database unavailable"})
+        if path == "/api/ai/status": return self.reply(200, {"enabled": AI_CONFIG is not None})
         if path == "/api/shots": return self.reply(200,list_shots())
         if path == "/api/tares": return self.reply(200,read_tares())
         if path == "/api/export.csv": return self.reply(200,csv_export(list_shots()),"text/csv; charset=utf-8","crema-shots.csv")
@@ -203,6 +347,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urlsplit(self.path).path
         if not self.same_origin_json(): return
+        if path == "/api/ai/advice": return self.ai_advice()
         if path != "/api/shots": return self.reply(404,{"error":"Not found."})
         try: values = validate(self.body())
         except (ValueError, UnicodeError, TypeError) as e: return self.reply(400,{"error":str(e)})
@@ -210,6 +355,37 @@ class Handler(BaseHTTPRequestHandler):
             rowid = c.execute(f"INSERT INTO shots (created,{','.join(FIELDS)}) VALUES ({','.join('?' for _ in range(len(FIELDS)+1))})", (datetime.now(timezone.utc).isoformat(),*values)).lastrowid
             row = dict(c.execute("SELECT * FROM shots WHERE id=?",(rowid,)).fetchone())
         return self.reply(201,row)
+    def ai_advice(self):
+        global AI_NEXT_ALLOWED
+        if AI_CONFIG is None:
+            return self.reply(503, {"error": "AI advice is disabled or not configured."})
+        try:
+            data = self.body()
+            if (not isinstance(data, dict) or set(data) != {"shot_id", "rule_action"}
+                    or type(data["shot_id"]) is not int or not 0 < data["shot_id"] < 2**63):
+                raise ValueError("Expected a saved shot ID.")
+            rule_action = validate_rule_action(data["rule_action"])
+            context = ai_context(data["shot_id"])
+        except (ValueError, UnicodeError, TypeError):
+            return self.reply(400, {"error": "Expected a valid saved shot ID and rule suggestion."})
+        if context is None:
+            return self.reply(404, {"error": "Shot not found."})
+        context["built_in_rule_suggestion"] = rule_action
+        if not AI_SLOT.acquire(blocking=False):
+            return self.reply(429, {"error": "AI advice is busy. Try again later."})
+        if time.monotonic() < AI_NEXT_ALLOWED:
+            AI_SLOT.release()
+            return self.reply(429, {"error": "Wait a few seconds before asking again."})
+        try:
+            answer = ask_ai(AI_CONFIG, context)
+        except (OSError, ValueError, KeyError, TypeError, IndexError, http.client.HTTPException):
+            # Never disclose provider URL, key, response body or exception details.
+            return self.reply(502, {"error": "AI advice is unavailable. Your regular advice still works."})
+        finally:
+            AI_NEXT_ALLOWED = time.monotonic() + AI_COOLDOWN
+            AI_SLOT.release()
+        return self.reply(200, {"advice": answer})
+
     def shot_id(self):
         p = urlsplit(self.path).path.split("/")
         if len(p)==4 and p[1:3]==["api","shots"] and p[3].isdigit() and len(p[3])<19: return int(p[3])

@@ -1,10 +1,15 @@
 services:
   crema:
     build: .
-    image: puck-ledger:0.1.2
+    image: puck-ledger:0.1.3
     restart: unless-stopped
     environment:
       CREMA_ALLOWED_HOSTS: "${CREMA_ALLOWED_HOSTS:-}"
+      PUCK_AI_ENABLED: "${PUCK_AI_ENABLED:-false}"
+      PUCK_AI_BASE_URL: "${PUCK_AI_BASE_URL:-}"
+      PUCK_AI_MODEL: "${PUCK_AI_MODEL:-}"
+      PUCK_AI_API_KEY: "${PUCK_AI_API_KEY:-}"
+      PUCK_AI_NO_THINK: "${PUCK_AI_NO_THINK:-false}"
     ports:
       - "${BIND_IP:-127.0.0.1}:${CREMA_PORT:-8088}:8080"
     volumes:
