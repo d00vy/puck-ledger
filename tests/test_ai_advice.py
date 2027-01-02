@@ -153,6 +153,30 @@ class TestAI(unittest.TestCase):
         with app.connect() as conn:
             self.assertEqual(conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
+    def test_restored_data_is_sanitized_before_network(self):
+        self.enable()
+        malformed = self.save()
+        selected = self.save()
+        with app.connect() as conn:
+            conn.execute("UPDATE shots SET dose=? WHERE id=?", ("private restored text", malformed["id"]))
+            conn.execute("UPDATE shots SET method=?, taste=?, body=?, seconds=?, inner_grind=?, rating=? WHERE id=?",
+                         ("private method", "private taste", "private body",
+                          "private seconds", "private burr", "private rating", selected["id"]))
+        self.request("/api/ai/advice", "POST",
+                     {"shot_id": selected["id"], "rule_action": "Repeat the recipe once."})
+        payload = self.calls[0][2]
+        context = json.loads(payload["messages"][1]["content"].removesuffix("\n/no_think"))
+        self.assertNotIn("private", json.dumps(context))
+        self.assertEqual(context["prior_shots_most_recent_first"], [])
+        self.assertEqual(context["shot"]["method"], "Other")
+        self.assertEqual(context["shot"]["taste"], "Not tasted")
+        self.assertEqual(context["shot"]["body"], "Not recorded")
+        for field in ("seconds", "inner_grind", "rating"):
+            self.assertIsNone(context["shot"][field])
+        self.request("/api/ai/advice", "POST",
+                     {"shot_id": malformed["id"], "rule_action": "Repeat the recipe once."}, expected=400)
+        self.assertEqual(len(self.calls), 1)
+
     def test_input_origin_and_busy_limit(self):
         self.enable()
         shot = self.save()

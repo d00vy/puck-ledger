@@ -147,8 +147,9 @@ AI_PROMPT = (
     "explicit reason grounded in the evidence. Suggest one small recipe change "
     "at most, or repeat the recipe if evidence is insufficient. Higher outer "
     "grind settings mean coarser on the reference machine, but machines vary. "
-    "Never recommend increasing dose beyond unknown basket capacity, and do not "
-    "invent inner burr changes, equipment, calibration, or unrecorded flavors. "
+    "Basket capacity is unknown: do not suggest increasing dose; a rule-suggested "
+    "decrease is okay. Do not invent inner burr changes, equipment, calibration, "
+    "or unrecorded flavors. "
     "For near-chokes, do not prolong extraction. Explain why, "
     "acknowledge uncertainty, and what to observe next. Keep it under 120 words; "
     "use plain text, no Markdown or links. This is advice, not an automatic setting."
@@ -212,22 +213,56 @@ def validate_rule_action(action):
 
 def ai_context(shot_id):
     """Only the selected shot and three recent same-bean/barista/bag recipes."""
+    fields = ",".join(AI_FIELDS)
     with connect() as c:
-        shot = c.execute("SELECT * FROM shots WHERE id=?", (shot_id,)).fetchone()
+        shot = c.execute(
+            f"SELECT {fields},person,beans,roast_date FROM shots WHERE id=?", (shot_id,)
+        ).fetchone()
         if shot is None:
             return None
         prior = c.execute(
-            """SELECT * FROM shots WHERE id < ? AND lower(trim(person))=lower(trim(?))
+            f"""SELECT {fields} FROM shots WHERE id < ? AND lower(trim(person))=lower(trim(?))
               AND lower(trim(beans))=lower(trim(?))
               AND coalesce(roast_date,'')=coalesce(?,'') ORDER BY id DESC LIMIT 3""",
             (shot_id, shot["person"], shot["beans"], shot["roast_date"]),
         ).fetchall()
-    def measurements(row):
-        return {**{key: row[key] for key in AI_FIELDS},
-                "ratio": round(row["yield_g"] / row["dose"], 3)}
-    return {"shot": measurements(shot),
-            "prior_shots_most_recent_first": [measurements(row) for row in prior]}
 
+    def measurements(row):
+        # SQLite restored/manual data might not have passed current API validation.
+        # Recheck every outbound field so arbitrary text never leaves the journal.
+        def number(key, lo, hi, required=False, integer=False):
+            value = row[key]
+            if (type(value) not in (int, float) or not math.isfinite(value)
+                    or not lo <= value <= hi or (integer and int(value) != value)):
+                if required:
+                    raise ValueError("Shot measurements must be valid numbers.")
+                return None
+            return value
+
+        def label(key, allowed, fallback):
+            return row[key] if row[key] in allowed else fallback
+
+        dose = number("dose", 1, 50, required=True)
+        yield_g = number("yield_g", 1, 300, required=True)
+        return {
+            "grind": number("grind", 0, 100, required=True),
+            "inner_grind": number("inner_grind", 1, 100),
+            "dose": dose, "yield_g": yield_g,
+            "seconds": number("seconds", 1, 180),
+            "method": label("method", METHODS, "Other"),
+            "taste": label("taste", TASTES, "Not tasted"),
+            "body": label("body", BODIES, "Not recorded"),
+            "rating": number("rating", 1, 5, integer=True),
+            "ratio": round(yield_g / dose, 3),
+        }
+
+    history = []
+    for row in prior:
+        try:
+            history.append(measurements(row))
+        except ValueError:
+            continue  # Never include a malformed restored recipe.
+    return {"shot": measurements(shot), "prior_shots_most_recent_first": history}
 
 def ask_ai(config, context):
     scheme, host, port, path, model, key, no_think = config
