@@ -4,7 +4,7 @@ Puck Ledger was originally developed as Crema. The public project uses its own i
 
 | Identifier | Compatibility |
 | --- | --- |
-| Local build image | `puck-ledger:0.1.2` (previously `crema:0.1.2`); existing tags are not deleted. |
+| Local build image | `puck-ledger:0.1.3` (earlier tags retained); existing tags are not deleted. |
 | Compose service / volume key | `crema` / `crema-data` unchanged; keep your existing Compose project name. |
 | Environment variables | `CREMA_PORT`, `CREMA_ALLOWED_HOSTS`, `BIND_IP`, `DATA_DIR`, `PORT`, `LISTEN_HOST` unchanged. |
 | Database | `/data/espresso.db`, schema and UID/GID 10001 unchanged. |
@@ -17,6 +17,22 @@ The public Compose file is for standalone installations. A private deployment ca
 To change the port, copy `.env.example` to `.env` and edit `CREMA_PORT`. The example is safe by default. Requests also have a Host allowlist (localhost, 127.0.0.1 and bracketed IPv6 loopback) to reduce DNS-rebinding risk. For a trusted LAN or authenticated reverse proxy, add the exact host names/IP addresses clients use to `CREMA_ALLOWED_HOSTS` in `.env` (comma-separated, without scheme or port; bracket IPv6 addresses), and set `BIND_IP` if needed. The reverse proxy must preserve the original Host header. The allowlist is not authentication.
 
 **Security boundary:** Puck Ledger has no user accounts, authentication or native TLS. A barista name is a label, not an access-control identity. Anyone who can reach the service can read, edit, delete, export and back up the whole journal. Do not expose the port to the public internet or untrusted clients. Only set `BIND_IP` to a host LAN address if access is restricted to a trusted network; for remote access, use an authenticated reverse proxy or appropriately restricted private VPN and firewall. Neither the Host allowlist nor the origin check is authentication. [Docker Engine releases before 28](https://docs.docker.com/engine/network/port-publishing/) have a documented limitation in loopback port isolation on the same L2 network; use a current Engine and verify your actual network boundary.
+
+## Optional AI advice
+
+Disabled by default. Normal next-shot advice, backups, and health checks do not require a model or network access. To enable it, configure the app container with these environment values, restart the app, and click **Ask AI** after logging a shot:
+
+```dotenv
+PUCK_AI_ENABLED=true
+PUCK_AI_BASE_URL=http://model-host:8000/v1
+PUCK_AI_MODEL=your-local-model
+PUCK_AI_API_KEY=
+PUCK_AI_NO_THINK=false
+```
+
+Use an endpoint reachable from the app container, not necessarily its loopback address. The base URL is the API base; Puck Ledger appends `/chat/completions`. It supports HTTP or HTTPS, including properly verified TLS, but never follows provider redirects or environment proxies. Keep HTTP providers on a trusted private network and prefer HTTPS for remote providers. The API key is optional, remains server-side, and must not be committed to Git. Use your deployment's secret mechanism if it supplies environment values. Set `PUCK_AI_NO_THINK=true` only for a model that supports the Qwen-style `/no_think` instruction.
+
+The prompt includes only numeric espresso measurements, method and selected taste/body/rating labels, plus up to three earlier recipes matching the same bean, barista and roast date internally, and the built-in rule's action restricted to a closed vocabulary. No names, bean labels, identifiers, dates, equipment weight settings, free-text notes or journal exports leave the app. Nothing is submitted in the background; no AI answer is stored in SQLite or automatically applied. Providers may retain the data they receive and charge for requests, so choose the endpoint deliberately. Everyone with journal access can use the feature if enabled; maintain the same private-network/authenticated-ingress boundary. A single in-flight request and three-second cooldown, bounded 45-second network timeout, 300 output tokens and response size cap keep it secondary to the local journal. Provider failures leave deterministic advice available.
 
 ## Keep your data
 
@@ -60,6 +76,6 @@ The app uses the Python standard library and SQLite; the recommendation tests us
 
 Pull requests run automated, read-only native tests and isolated Docker/browser validation with fictional data. Successful pushes or manually triggered runs of the current `main` commit publish the exact tested image to GitHub Container Registry at `ghcr.io/d00vy/puck-ledger:latest` and `ghcr.io/d00vy/puck-ledger:sha-<full-commit-sha>`. The SHA tag is intended for rollback; `latest` follows the current tested release. The workflow uses standard hosted runners, retains synthetic screenshots and the temporary tested-image archive for one day, and never deploys real systems or includes personal journal data.
 
-To use a prebuilt image once public availability has been verified, substitute its GHCR image reference for `puck-ledger:0.1.2` in your own Compose deployment and remove `build: .`. Retain the existing named volume, Host allowlist and ingress restrictions. Use a known-good SHA tag for rollback.
+To use a prebuilt image once public availability has been verified, substitute its GHCR image reference for `puck-ledger:0.1.3` in your own Compose deployment and remove `build: .`. Retain the existing named volume, Host allowlist and ingress restrictions. Use a known-good SHA tag for rollback.
 
 The Docker and desktop/mobile browser validation, backup restore, and persistence checks [passed for the branded release code](https://github.com/d00vy/puck-ledger/actions/runs/53039822808).

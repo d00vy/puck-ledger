@@ -36,3 +36,12 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var
  .tare #save-tares{width:100%}
  .tare-gross{row-gap:10px}
 }
+
+/* Optional advice is visibly separate from the always-available rule panel. */
+.ai-advice{margin-top:14px;padding-top:14px;border-top:1px solid var(--border)}
+.ai-advice h3{font:normal 21px Georgia,serif;margin:0}
+.ai-advice .muted,.ai-status{font-size:13px}
+.ai-status{color:var(--muted);overflow-wrap:anywhere}
+.ai-status.error{color:var(--err)}
+.ai-result{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--deep);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:0}
+@media(max-width:480px){.ai-advice .panelhead{align-items:center}}

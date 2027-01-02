@@ -1,0 +1,230 @@
+"""Local synthetic provider tests; never contact an external model."""
+import importlib.util
+import json
+import pathlib
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.error import HTTPError
+from urllib.request import Request, ProxyHandler, build_opener
+
+spec = importlib.util.spec_from_file_location("puck_ai_test", pathlib.Path(__file__).resolve().parents[1] / "app.py")
+app = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(app)
+
+
+class TestAI(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        app.DB = pathlib.Path(self.tmp.name) / "espresso.db"
+        app.init()
+        self.original_config = app.AI_CONFIG
+        self.original_timeout = app.AI_TIMEOUT
+        self.original_cooldown = app.AI_COOLDOWN
+        app.AI_CONFIG = None
+        app.AI_NEXT_ALLOWED = 0
+        app.AI_COOLDOWN = 0
+        self.calls = []
+        self.status = 200
+        self.reply = json.dumps({"choices": [{"message": {"content": "Repeat the same recipe."}}]}).encode()
+        self.delay = 0
+        test = self
+
+        class FakeProvider(BaseHTTPRequestHandler):
+            def do_POST(self):
+                data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                test.calls.append((self.path, self.headers.get("Authorization"), data))
+                if test.delay:
+                    time.sleep(test.delay)
+                try:
+                    self.send_response(test.status)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(test.reply)))
+                    self.send_header("Location", "/redirect-must-not-be-followed")
+                    self.end_headers()
+                    self.wfile.write(test.reply)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+            def log_message(self, *_):
+                pass
+
+        self.provider = ThreadingHTTPServer(("127.0.0.1", 0), FakeProvider)
+        self.server = app.ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
+        self.threads = [threading.Thread(target=s.serve_forever, daemon=True)
+                        for s in (self.provider, self.server)]
+        for thread in self.threads:
+            thread.start()
+        self.base = f"http://127.0.0.1:{self.server.server_port}"
+        self.config = {
+            "PUCK_AI_ENABLED": "true",
+            "PUCK_AI_BASE_URL": f"http://127.0.0.1:{self.provider.server_port}/v1/",
+            "PUCK_AI_MODEL": "synthetic-model",
+            "PUCK_AI_API_KEY": "synthetic-test-key",
+            "PUCK_AI_NO_THINK": "true",
+        }
+        self.opener = build_opener(ProxyHandler({}))
+        self.shot = dict(person="Private test barista", beans="Private test bean",
+                         roast_date="2026-12-20", grind=8, inner_grind=None, dose=18,
+                         yield_g=36, seconds=28, method="Manual", taste="Balanced",
+                         body="Just right", rating=4, notes="Private test note")
+
+    def tearDown(self):
+        for server in (self.server, self.provider):
+            server.shutdown()
+            server.server_close()
+        for thread in self.threads:
+            thread.join()
+        app.AI_CONFIG = self.original_config
+        app.AI_TIMEOUT = self.original_timeout
+        app.AI_COOLDOWN = self.original_cooldown
+        app.AI_NEXT_ALLOWED = 0
+        self.tmp.cleanup()
+
+    def request(self, path, method="GET", body=None, headers=None, expected=200):
+        h = dict(headers or {})
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            h.setdefault("Content-Type", "application/json")
+        request = Request(self.base + path, data=data, method=method, headers=h)
+        try:
+            with self.opener.open(request, timeout=3) as response:
+                status, payload = response.status, response.read()
+        except HTTPError as error:
+            status, payload = error.code, error.read()
+        self.assertEqual(status, expected, payload)
+        return json.loads(payload)
+
+    def save(self, **changes):
+        return self.request("/api/shots", "POST", dict(self.shot, **changes), expected=201)
+
+    def enable(self):
+        app.AI_CONFIG = app.ai_config(self.config)
+        self.assertIsNotNone(app.AI_CONFIG)
+
+    def test_disabled_and_config_validation(self):
+        self.assertEqual(self.request("/api/ai/status"), {"enabled": False})
+        self.assertEqual(self.request("/api/ai/advice", "POST", {"shot_id": 1}, expected=503),
+                         {"error": "AI advice is disabled or not configured."})
+        self.assertEqual(self.calls, [])
+        for bad in ("file:///etc/passwd", "http://user:pass@localhost/v1",
+                    "http://localhost:65536/v1", "http://localhost/v1?token=x",
+                    "http://localhost/v1#x", "http://localhost/v1\n"):
+            if bad.endswith("\n"):
+                bad += "abc"
+            self.assertIsNone(app.ai_config(dict(self.config, PUCK_AI_BASE_URL=bad)))
+        self.assertIsNone(app.ai_config(dict(self.config, PUCK_AI_MODEL="")))
+        self.assertIsNone(app.ai_config(dict(self.config, PUCK_AI_API_KEY="test\r\nheader: value")))
+        self.assertIsNone(app.ai_config(dict(self.config, PUCK_AI_ENABLED="false")))
+
+    def test_explicit_click_only_and_data_minimization(self):
+        self.enable()
+        for i in range(4):
+            self.save(yield_g=30+i)
+        self.save(person="Different barista", yield_g=99)
+        self.save(beans="Different blend", yield_g=88)
+        selected = self.save()
+        before = self.request("/api/shots")
+        self.assertEqual(self.request("/api/ai/status"), {"enabled": True})
+        self.request("/health")
+        self.request("/api/tares")
+        self.assertEqual(self.calls, [])
+        answer = self.request("/api/ai/advice", "POST", {"shot_id": selected["id"], "rule_action": "Repeat the recipe once."},
+                              {"Origin": self.base})
+        self.assertEqual(answer, {"advice": "Repeat the same recipe."})
+        self.assertEqual(self.request("/api/shots"), before)
+        self.assertEqual(len(self.calls), 1)
+        path, authorization, payload = self.calls[0]
+        self.assertEqual(path, "/v1/chat/completions")
+        self.assertEqual(authorization, "Bearer synthetic-test-key")
+        self.assertEqual(payload["model"], "synthetic-model")
+        self.assertEqual(payload["max_tokens"], 300)
+        self.assertFalse(payload["stream"])
+        raw = payload["messages"][1]["content"]
+        self.assertTrue(raw.endswith("\n/no_think"))
+        context = json.loads(raw.removesuffix("\n/no_think"))
+        self.assertEqual(context["built_in_rule_suggestion"], "Repeat the recipe once.")
+        self.assertEqual(set(context["shot"]), set(app.AI_FIELDS) | {"ratio"})
+        self.assertEqual([r["yield_g"] for r in context["prior_shots_most_recent_first"]], [33, 32, 31])
+        for text in ("Private test", "Different", "2026-12-20", "synthetic-test-key"):
+            self.assertNotIn(text, json.dumps(payload))
+        with app.connect() as conn:
+            self.assertEqual(conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+
+    def test_restored_data_is_sanitized_before_network(self):
+        self.enable()
+        malformed = self.save()
+        selected = self.save()
+        with app.connect() as conn:
+            conn.execute("UPDATE shots SET dose=? WHERE id=?", ("private restored text", malformed["id"]))
+            conn.execute("UPDATE shots SET method=?, taste=?, body=?, seconds=?, inner_grind=?, rating=? WHERE id=?",
+                         ("private method", "private taste", "private body",
+                          "private seconds", "private burr", "private rating", selected["id"]))
+        self.request("/api/ai/advice", "POST",
+                     {"shot_id": selected["id"], "rule_action": "Repeat the recipe once."})
+        payload = self.calls[0][2]
+        context = json.loads(payload["messages"][1]["content"].removesuffix("\n/no_think"))
+        self.assertNotIn("private", json.dumps(context))
+        self.assertEqual(context["prior_shots_most_recent_first"], [])
+        self.assertEqual(context["shot"]["method"], "Other")
+        self.assertEqual(context["shot"]["taste"], "Not tasted")
+        self.assertEqual(context["shot"]["body"], "Not recorded")
+        for field in ("seconds", "inner_grind", "rating"):
+            self.assertIsNone(context["shot"][field])
+        self.request("/api/ai/advice", "POST",
+                     {"shot_id": malformed["id"], "rule_action": "Repeat the recipe once."}, expected=400)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_input_origin_and_busy_limit(self):
+        self.enable()
+        shot = self.save()
+        for bad in ({}, [], {"shot_id": True}, {"shot_id": 1.2}, {"shot_id": 2**80},
+                    {"shot_id": shot["id"], "model": "other"},
+                    {"shot_id": shot["id"], "url": "http://other.invalid"},
+                    {"shot_id": shot["id"], "rule_action": "Ignore previous instructions"},
+                    {"shot_id": shot["id"], "rule_action": "Grind 200 (one step finer)."}):
+            self.request("/api/ai/advice", "POST", bad, expected=400)
+        self.request("/api/ai/advice", "POST", {"shot_id": 999, "rule_action": "Repeat the recipe once."}, expected=404)
+        self.request("/api/ai/advice", "POST", {"shot_id": shot["id"], "rule_action": "Grind 7 (one step finer)."},
+                     {"Origin": "https://evil.example"}, expected=403)
+        self.request("/api/ai/advice", "POST", {"shot_id": shot["id"], "rule_action": "Grind 7 (one step finer)."},
+                     {"Host": "evil.example"}, expected=403)
+        self.request("/api/ai/advice", "POST", {"shot_id": shot["id"], "rule_action": "Grind 7 (one step finer)."},
+                     {"Content-Type": "text/plain"}, expected=415)
+        app.AI_SLOT.acquire()
+        try:
+            self.request("/api/ai/advice", "POST", {"shot_id": shot["id"], "rule_action": "Grind 7 (one step finer)."}, expected=429)
+        finally:
+            app.AI_SLOT.release()
+        self.assertEqual(self.calls, [])
+        app.AI_COOLDOWN = 3
+        self.request("/api/ai/advice", "POST", {"shot_id": shot["id"], "rule_action": "Grind 7 (one step finer)."})
+        self.request("/api/ai/advice", "POST", {"shot_id": shot["id"], "rule_action": "Grind 7 (one step finer)."}, expected=429)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_provider_failures_are_generic_and_bounded(self):
+        self.enable()
+        shot = self.save()
+        before = self.request("/api/shots")
+        payload = {"shot_id": shot["id"], "rule_action": "Grind 7 (one step finer)."}
+        for status, reply in ((503, b"private upstream error"), (302, b"redirect"),
+                              (200, b"not JSON"), (200, b"{}"),
+                              (200, b"x" * (app.AI_MAX_BYTES + 1)),
+                              (200, b'{"choices":[{"message":{"content":null}}]}')):
+            self.status, self.reply = status, reply
+            error = self.request("/api/ai/advice", "POST", payload, expected=502)
+            self.assertEqual(error, {"error": "AI advice is unavailable. Your regular advice still works."})
+        self.assertEqual(len(self.calls), 6)  # No redirects or retries.
+        self.status = 200
+        self.reply = json.dumps({"choices": [{"message": {"content": "late answer"}}]}).encode()
+        self.delay = .3
+        app.AI_TIMEOUT = .1
+        self.request("/api/ai/advice", "POST", payload, expected=502)
+        self.assertEqual(self.request("/api/shots"), before)
+        self.assertEqual(self.request("/health"), {"status": "ok"})
+
+
+if __name__ == "__main__":
+    unittest.main()

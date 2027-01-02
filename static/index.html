@@ -51,11 +51,17 @@
 </form>
 </section>
 <div class="right">
-<section class="panel advice"><p class="eyebrow">03 / NEXT SHOT</p><h2>Dial it in.</h2><div class="advicebody" id="advice"><p class="muted">Log a shot and its taste to get a suggestion for the next one. Change one variable at a time.</p></div><p class="footnote">Taste when convenient. Measurements guide the next experiment; they don't determine flavor.</p></section>
+<section class="panel advice"><p class="eyebrow">03 / NEXT SHOT</p><h2>Dial it in.</h2><div class="advicebody" id="advice"><p class="muted">Log a shot and its taste to get a suggestion for the next one. Change one variable at a time.</p></div><p class="footnote">Taste when convenient. Measurements guide the next experiment; they don't determine flavor.</p>
+<div class="ai-advice" aria-label="Optional AI second opinion">
+<div class="panelhead"><div><p class="eyebrow">OPTIONAL / AI</p><h3>Second opinion</h3></div><button id="ask-ai" type="button" class="secondary" disabled>Ask AI</button></div>
+<p class="muted">Only explicitly requesting advice sends shot measurements, taste labels, the local rule suggestion and up to three comparable recipes to your configured AI provider. Names, beans and free-text notes stay here.</p>
+<p id="ai-status" class="ai-status" role="status">Checking availability…</p>
+<p id="ai-result" class="ai-result" hidden></p>
+</div></section>
 <section class="panel history"><div class="panelhead"><div><p class="eyebrow">04 / JOURNAL</p><h2>Shot history</h2></div><button type="button" id="refresh" class="secondary">Refresh</button></div>
 <div class="filters"><label>Filter beans<input id="filter-beans" placeholder="All blends"></label><label>Barista<select id="filter-person"><option value="">Everyone</option></select></label></div>
 <div id="history"><p class="muted">No shots yet. Your first pour awaits.</p></div>
 <div class="exports"><a href="/api/export.csv">Export CSV ↓</a><a href="/api/backup">Database backup ↓</a></div></section>
 </div></div>
-<footer>PUCK LEDGER / LOCAL FIRST · NO CLOUD SYNC · NO TRACKING</footer>
+<footer>PUCK LEDGER / LOCAL FIRST · OPTIONAL AI · NO TRACKING</footer>
 </main></body></html>

@@ -97,6 +97,8 @@ def browser_smoke(base):
         expect(page).to_have_title("Puck Ledger • Espresso journal")
         expect(page.locator(".brand h1")).to_have_text("Puck Ledger.")
         expect(page.locator("#advice")).to_contain_text("Grind 7")
+        expect(page.locator("#ai-status")).to_contain_text("not configured")
+        expect(page.locator("#ask-ai")).to_be_disabled()
         expect(page.locator("input[name=person]")).to_have_value("")
         expect(page.locator("#history article")).to_have_count(3)
         page.screenshot(path=output / "puck-ledger-desktop.png", full_page=True)
@@ -152,6 +154,34 @@ def browser_smoke(base):
             assert narrow.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             assert narrow.locator("#save-tares").evaluate("(e)=>e.getBoundingClientRect().height") >= 44
             narrow.close()
+
+        # Exercise the enabled UI with fake responses; native tests exercise the
+        # real app-to-local-provider HTTP boundary and minimized request context.
+        ai_page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        ai_page.on("pageerror", lambda error: errors.append(str(error)))
+        ai_requests = []
+        ai_probe = '<img src=x onerror="window.__ai_pwned=1">'
+        ai_page.route("**/api/ai/status", lambda route: route.fulfill(json={"enabled": True}))
+        def fake_advice(route):
+            ai_requests.append(route.request.post_data_json)
+            route.fulfill(json={"advice": ai_probe})
+        ai_page.route("**/api/ai/advice", fake_advice)
+        ai_page.goto(base, wait_until="domcontentloaded")
+        expect(ai_page.locator("#count")).to_have_text("3")
+        expect(ai_page.locator("#ask-ai")).to_be_enabled()
+        assert not ai_requests
+        expect(ai_page.locator("#advice")).to_contain_text("Grind 7")
+        ai_page.locator("#ask-ai").click()
+        expect(ai_page.locator("#ai-result")).to_have_text(ai_probe)
+        expect(ai_page.locator("#ai-result img")).to_have_count(0)
+        assert ai_page.evaluate("window.__ai_pwned === undefined")
+        assert ai_requests == [{"shot_id": get_rows(base)[0]["id"], "rule_action": "Grind 7 (one step finer)."}]
+        assert ai_page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        assert ai_page.locator("#ask-ai").evaluate("(e)=>e.getBoundingClientRect().height") >= 44
+        ai_page.locator("#refresh").click()
+        expect(ai_page.locator("#ai-result")).to_be_hidden()
+        assert len(ai_requests) == 1
+        ai_page.close()
 
         # Filter, repeat a recipe, submit data, edit it and delete the test record.
         page.locator("#filter-beans").fill("unmatched")

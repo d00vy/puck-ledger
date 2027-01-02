@@ -2,7 +2,7 @@
 
 **A local-first espresso journal.** Record your shots, compare recipes, and make the next pull a little better.
 
-Built for home baristas who want to understand what changed without turning every coffee into a science project. No account or cloud service required.
+Built for home baristas who want to understand what changed without turning every coffee into a science project. No account or cloud service required. Optional AI advice is disabled by default.
 
 ## What you can do
 
@@ -19,7 +19,7 @@ Requires Docker Engine and Docker Compose v2.
 docker compose up -d --build
 ```
 
-Open **http://127.0.0.1:8088/**. Your journal lives in a persistent named volume. The default local build image is `puck-ledger:0.1.2`.
+Open **http://127.0.0.1:8088/**. Your journal lives in a persistent named volume. The default local build image is `puck-ledger:0.1.3`.
 
 To try it with fictional shots, run `python3 examples/load_demo.py` against a fresh, empty local journal. No example data is added automatically.
 
@@ -30,6 +30,14 @@ To try it with fictional shots, run `python3 examples/load_demo.py` against a fr
 Enter the actual ground coffee dose and beverage yield in grams, plus extraction time from brew start to stop. Use the built-in timer or the **Forgot to tare?** controls when needed. A 1:2 ratio is a starting point, not a rule.
 
 The next-shot panel uses measured values, recorded taste and comparable history. It cannot taste your coffee. Change one variable at a time; the grind guidance assumes higher settings mean coarser (like the Breville Barista Express). Adapt it to your machine.
+
+## Optional AI second opinion
+
+The next-shot rules always work offline. If you configure a local or other OpenAI-compatible provider, **Ask AI** can offer a second opinion for the latest saved shot. It never changes a recipe or calls the provider automatically.
+
+Only measurements and structured taste/body/rating labels from the selected shot and up to three comparable shots, along with the built-in rule action, are submitted. Names, bean names, dates, and free-text journal notes stay local. Your chosen provider may retain the data it receives.
+
+See [configuration](docs/deployment.md#optional-ai-advice) before enabling.
 
 ## Your data, your choice
 

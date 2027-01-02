@@ -151,6 +151,55 @@ function advice(s){
  const timing=s.seconds==null?"":" · "+s.seconds+" s";
  wrap.append(el("p",s.beans+" · "+s.dose+"g → "+s.yield_g+"g · 1:"+ratio(s)+timing,"muted"),el("strong",a.action),el("p",a.why),el("p",a.context,"muted"));
 }
+// AI is a separately requested second opinion; no provider call during load,
+// render, save, or editing. Ignore answers that refer to an earlier view.
+let aiEnabled=false, aiBusy=false, aiVersion=0;
+function aiNotice(message,error=false){
+ $("ai-status").textContent=message;
+ $("ai-status").className="ai-status"+(error?" error":"");
+}
+function updateAIButton(){
+ $("ask-ai").disabled=!aiEnabled||!shots.length||aiBusy;
+}
+function resetAIAdvice(){
+ aiVersion++;
+ $("ai-result").textContent="";
+ $("ai-result").hidden=true;
+ aiNotice(!aiEnabled?"AI advice is not configured.":shots.length?"Ask about your latest saved shot.":"Log a shot before asking AI.");
+ updateAIButton();
+}
+async function loadAIStatus(){
+ try{
+  aiEnabled=(await req("/api/ai/status")).enabled===true;
+  resetAIAdvice();
+ }catch(error){
+  aiEnabled=false;
+  aiNotice("AI availability could not be checked.",true);
+  updateAIButton();
+ }
+}
+$("ask-ai").addEventListener("click",async()=>{
+ if(!aiEnabled||!shots.length||aiBusy)return;
+ const version=aiVersion, shotId=shots[0].id;
+ const ruleAction=recommend(shots[0],shots).action;
+ aiBusy=true;
+ $("ai-result").textContent="";
+ $("ai-result").hidden=true;
+ aiNotice("Asking for a second opinion…");
+ updateAIButton();
+ try{
+  const reply=await req("/api/ai/advice","POST",{shot_id:shotId,rule_action:ruleAction});
+  if(version!==aiVersion)return;
+  $("ai-result").textContent=reply.advice;
+  $("ai-result").hidden=false;
+  aiNotice("AI advice only. Nothing was changed.");
+ }catch(error){
+  if(version===aiVersion)aiNotice("AI advice unavailable. Use the regular suggestion above.",true);
+ }finally{
+  aiBusy=false;
+  updateAIButton();
+ }
+});
 function notice(msg,error=false){$("message").textContent=msg;$("message").className=error?"error":""}
 async function req(url,method="GET",body){let o={method};if(method!=="GET"){o.headers={"Content-Type":"application/json"};o.body=JSON.stringify(body||{})}const r=await fetch(url,o);const j=await r.json();if(!r.ok)throw Error(j.error||"Request failed");return j}
 function updateLists(){
@@ -163,7 +212,7 @@ function render(){
  $("count").textContent=shots.length;$("last-ratio").textContent=shots.length?"1:"+ratio(shots[0]):"—";
  let best=shots.filter(s=>s.rating!=null).sort((a,b)=>b.rating-a.rating||b.id-a.id)[0];
  $("best").textContent=best?best.grind+" · "+best.dose+"g":"—";$("best").title=best?best.beans+" · "+best.rating+"/5":"";
- $("repeat").disabled=!shots.length;advice(shots[0]);updateLists();renderHistory();
+ $("repeat").disabled=!shots.length;advice(shots[0]);resetAIAdvice();updateLists();renderHistory();
 }
 function renderHistory(){
  let list=$("history"),q=$("filter-beans").value.toLowerCase().trim(),p=$("filter-person").value;
@@ -214,3 +263,5 @@ form.addEventListener("submit",async e=>{
 });
 updateRatio();load().catch(e=>notice("Couldn't load journal: "+e.message,true));
 loadTares().catch(e=>tareNotice("tare-settings-status","Couldn't load equipment weights: "+e.message,true));
+
+loadAIStatus();
